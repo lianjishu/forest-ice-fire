@@ -235,7 +235,8 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
     if (
       state.connection !== "connected" ||
       state.screen !== "game" ||
-      state.snapshot?.phase !== "playing"
+      state.snapshot?.phase !== "playing" ||
+      lastSnapshot?.phase !== "playing"
     )
       return;
     const action = deps.sampler.sample();
@@ -356,6 +357,12 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
               pausedByPlayerId: paused.pausedByPlayerId
             };
           }
+          break;
+        }
+        case "match:level-cleared": {
+          deps.sampler.clear();
+          deps.sender.clear();
+          if (lastSnapshot) lastSnapshot = { ...lastSnapshot, phase: "level-cleared" };
           break;
         }
         case "match:resumed": {

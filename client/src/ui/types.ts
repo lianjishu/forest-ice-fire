@@ -8,6 +8,8 @@ export interface UiCommands {
   leaveRoom(): void;
   togglePause(): void;
   restart(): void;
+  confirmRestart(): void;
+  cancelRestart(): void;
 }
 
 export interface UiView {

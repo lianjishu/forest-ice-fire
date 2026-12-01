@@ -1,8 +1,13 @@
 import type { AppState } from "../app/store";
+import { deriveResultStats } from "./result-stats";
 import type { UiCommands, UiView } from "./types";
+
+const ELEMENT_LABELS = { fire: "火", ice: "冰" } as const;
 
 export function createResultView(root: HTMLElement, commands: UiCommands): UiView {
   const text = root.querySelector<HTMLElement>("#result-summary")!;
+  const rows = root.querySelector<HTMLElement>("#result-player-stats")!;
+  const restart = root.querySelector<HTMLButtonElement>("#restart-button")!;
   root
     .querySelector<HTMLButtonElement>("#restart-button")!
     .addEventListener("click", commands.restart);
@@ -12,13 +17,28 @@ export function createResultView(root: HTMLElement, commands: UiCommands): UiVie
   return {
     update(state: AppState) {
       root.hidden = state.screen !== "result" || !state.result;
-      const result = state.result;
-      if (!result) return;
-      text.textContent =
-        "elapsedTicks" in result
-          ? `双人通关 · 用时 ${(result.elapsedTicks / 60).toFixed(1)} 秒 · 总死亡 ${result.totalDeaths.reduce((sum, value) => sum + value, 0)}`
-          : `本局结束 · ${{ "player-left": "有玩家离开", "opponent-timeout": "同伴连接超时", "server-shutdown": "服务器关闭" }[result.reason]}`;
+      const stats = deriveResultStats(state.room, state.result);
+      restart.disabled = stats?.kind !== "completed";
+      rows.replaceChildren();
+      if (!stats) return;
+      if (stats.kind === "aborted") {
+        text.textContent = `本局结束 · ${stats.label}`;
+        return;
+      }
+      text.textContent = `双人通关 · 总用时 ${(stats.elapsedTicks / 60).toFixed(1)} 秒`;
+      for (const player of stats.rows) {
+        const row = document.createElement("li");
+        row.dataset.playerId = player.playerId;
+        const name = document.createElement("span");
+        name.textContent = `${player.displayName} · ${ELEMENT_LABELS[player.element]}`;
+        const values = document.createElement("span");
+        values.textContent = `宝石 ${player.collectedGems} · 死亡 ${player.totalDeaths}`;
+        row.append(name, values);
+        rows.append(row);
+      }
     },
-    dispose() {}
+    dispose() {
+      rows.replaceChildren();
+    }
   };
 }

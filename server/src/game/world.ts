@@ -9,6 +9,7 @@ import {
   createCharacterState,
   createFixedRect,
   fromFixedPoint,
+  hasAllElementGems,
   stepCharacter,
   toFixedPoint,
   type Element,
@@ -401,6 +402,7 @@ export class AuthoritativeWorld {
         aabbOverlap(body, gem.bounds)
       ) {
         this.collectedGemIds.add(gem.id);
+        this.exitHoldTicks = [0, 0];
         this.emit({ kind: "gem-collected", playerId: player.playerId, gemId: gem.id });
       }
     }
@@ -428,11 +430,15 @@ export class AuthoritativeWorld {
       const player = this.players[index];
       if (!player) continue;
       const exit = this.exits.get(player.element);
-      const held = player.alive && exit !== undefined && aabbOverlap(this.playerBody(player), exit);
-      if (held !== player.exitArmed) {
-        player.exitArmed = held;
+      const standingOnExit =
+        player.alive && exit !== undefined && aabbOverlap(this.playerBody(player), exit);
+      const held =
+        standingOnExit &&
+        hasAllElementGems(this.validatedLevel.level, player.element, this.collectedGemIds);
+      if (standingOnExit !== player.exitArmed) {
+        player.exitArmed = standingOnExit;
         this.emit({
-          kind: held ? "exit-armed" : "exit-disarmed",
+          kind: standingOnExit ? "exit-armed" : "exit-disarmed",
           playerId: player.playerId
         });
       }

@@ -12,10 +12,10 @@ export const FOREST_LEVEL: Level = LevelSchema.parse({
   },
   platforms: [
     { id: "forest-ground", x: 0, y: 656, width: 2560, height: 64, material: "ground" },
-    { id: "forest-step-1", x: 480, y: 560, width: 192, height: 32, material: "wood" },
+    { id: "forest-step-1", x: 480, y: 568, width: 192, height: 32, material: "wood" },
     { id: "forest-step-2", x: 736, y: 480, width: 160, height: 32, oneWay: true, material: "wood" },
     { id: "forest-step-3", x: 976, y: 560, width: 160, height: 32, material: "stone" },
-    { id: "forest-step-4", x: 1296, y: 512, width: 192, height: 32, material: "stone" },
+    { id: "forest-step-4", x: 1264, y: 512, width: 192, height: 32, material: "stone" },
     {
       id: "forest-step-5",
       x: 1536,
@@ -33,7 +33,7 @@ export const FOREST_LEVEL: Level = LevelSchema.parse({
     { id: "forest-lava", kind: "lava", x: 1664, y: 640, width: 160, height: 16 }
   ],
   gems: [
-    { id: "forest-fire-gem-1", element: "fire", x: 548, y: 532 },
+    { id: "forest-fire-gem-1", element: "fire", x: 548, y: 540 },
     { id: "forest-fire-gem-2", element: "fire", x: 1376, y: 484 },
     { id: "forest-fire-gem-3", element: "fire", x: 1580, y: 420 },
     { id: "forest-ice-gem-1", element: "ice", x: 784, y: 452 },
@@ -132,7 +132,7 @@ export const FIRE_LEVEL: Level = LevelSchema.parse({
   },
   platforms: [
     { id: "fire-ground", x: 0, y: 656, width: 3200, height: 64, material: "stone" },
-    { id: "fire-step-1", x: 384, y: 544, width: 160, height: 32, material: "metal" },
+    { id: "fire-step-1", x: 384, y: 568, width: 160, height: 32, material: "metal" },
     { id: "fire-step-2", x: 608, y: 480, width: 160, height: 32, oneWay: true, material: "metal" },
     { id: "fire-step-3", x: 832, y: 416, width: 192, height: 32, material: "stone" },
     { id: "fire-step-4", x: 1088, y: 480, width: 160, height: 32, material: "metal" },
@@ -152,7 +152,7 @@ export const FIRE_LEVEL: Level = LevelSchema.parse({
     { id: "fire-lava-3", kind: "lava", x: 2848, y: 640, width: 160, height: 16 }
   ],
   gems: [
-    { id: "fire-fire-gem-1", element: "fire", x: 436, y: 516 },
+    { id: "fire-fire-gem-1", element: "fire", x: 436, y: 540 },
     { id: "fire-fire-gem-2", element: "fire", x: 896, y: 388 },
     { id: "fire-fire-gem-3", element: "fire", x: 1384, y: 516 },
     { id: "fire-fire-gem-4", element: "fire", x: 1864, y: 388 },

@@ -8,6 +8,7 @@ export * from "./schemas/client-events.js";
 export * from "./schemas/server-events.js";
 export * from "./levels/schema.js";
 export * from "./levels/geometry.js";
+export * from "./levels/gems.js";
 export * from "./levels/validation.js";
 export * from "./levels/index.js";
 export * from "./simulation/index.js";

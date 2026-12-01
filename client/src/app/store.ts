@@ -9,7 +9,7 @@ import type {
 
 export type ConnectionState =
   "connecting" | "connected" | "reconnecting" | "disconnected" | "fatal";
-export type ScreenState = "lobby" | "room" | "countdown" | "game" | "result";
+export type ScreenState = "lobby" | "room" | "countdown" | "level-cleared" | "game" | "result";
 
 export interface AppState {
   connection: ConnectionState;
@@ -20,6 +20,7 @@ export interface AppState {
   events: readonly GameEvent[];
   result: MatchCompleted | MatchAborted | null;
   countdownTicks: number | null;
+  nextLevelId: string | null;
   error: ProtocolError | null;
   fatal: boolean;
 }
@@ -40,6 +41,7 @@ export function createAppStore(initial: Partial<AppState> = {}): AppStore {
     events: [],
     result: null,
     countdownTicks: null,
+    nextLevelId: null,
     error: null,
     fatal: false,
     ...initial

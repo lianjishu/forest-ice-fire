@@ -2,6 +2,7 @@ import type { Socket } from "socket.io-client";
 import { io } from "socket.io-client";
 import { afterEach, describe, expect, it } from "vitest";
 import { createGameServer, type GameServer } from "@forest-ice-fire/server";
+import { PROTOCOL_VERSION } from "@forest-ice-fire/shared";
 
 let activeServer: GameServer | undefined;
 let activeClient: Socket | undefined;
@@ -31,7 +32,7 @@ describe("server scaffold", () => {
     expect(health.status).toBe(200);
     expect(await health.json()).toEqual({ status: "ok" });
     expect(readiness.status).toBe(200);
-    expect(await readiness.json()).toEqual({ status: "ready", protocolVersion: 1 });
+    expect(await readiness.json()).toEqual({ status: "ready", protocolVersion: PROTOCOL_VERSION });
   });
 
   it("sends a protocol hello over WebSocket", async () => {
@@ -48,7 +49,7 @@ describe("server scaffold", () => {
       activeClient?.once("protocol:hello", resolve);
     });
 
-    expect(hello.protocolVersion).toBe(1);
+    expect(hello.protocolVersion).toBe(PROTOCOL_VERSION);
     expect(hello.socketId).toBe(activeClient.id);
     expect(hello.transports).toEqual(["websocket"]);
   });

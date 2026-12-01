@@ -26,17 +26,27 @@ export const RoomPlayerSchema = z.strictObject({
 });
 export type RoomPlayer = z.infer<typeof RoomPlayerSchema>;
 
-export const RoomStateSchema = z.strictObject({
-  protocolVersion: ProtocolVersionSchema,
-  roomId: RoomIdSchema,
-  roomCode: z.string().regex(/^[A-Z0-9]{6}$/),
-  revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  phase: RoomPhaseSchema,
-  hostPlayerId: PlayerIdSchema,
-  levelId: LevelIdSchema.nullable(),
-  players: z.array(RoomPlayerSchema).min(1).max(2),
-  reconnectCountdownMs: z.number().int().min(0).max(60_000).nullable()
-});
+export const RoomStateSchema = z
+  .strictObject({
+    protocolVersion: ProtocolVersionSchema,
+    roomId: RoomIdSchema,
+    roomCode: z.string().regex(/^[A-Z0-9]{6}$/),
+    revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+    phase: RoomPhaseSchema,
+    hostPlayerId: PlayerIdSchema,
+    levelId: LevelIdSchema.nullable(),
+    players: z.array(RoomPlayerSchema).min(1).max(2),
+    restartConfirmedPlayerIds: z.array(PlayerIdSchema).max(2),
+    reconnectCountdownMs: z.number().int().min(0).max(60_000).nullable()
+  })
+  .refine(
+    (room) =>
+      new Set(room.restartConfirmedPlayerIds).size === room.restartConfirmedPlayerIds.length,
+    {
+      message: "Restart confirmations must contain unique player ids",
+      path: ["restartConfirmedPlayerIds"]
+    }
+  );
 export type RoomState = z.infer<typeof RoomStateSchema>;
 
 export const ReconnectGrantedSchema = z.strictObject({

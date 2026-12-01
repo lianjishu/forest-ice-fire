@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import type { RoomState } from "@forest-ice-fire/shared";
+import { PROTOCOL_VERSION, type RoomState } from "@forest-ice-fire/shared";
 import { createAppStore } from "./store";
 
 function room(revision: number): RoomState {
   return {
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
     roomId: "room",
     roomCode: "ABC234",
     revision,
@@ -21,7 +21,8 @@ function room(revision: number): RoomState {
         connectionEpoch: 1
       }
     ],
-    reconnectCountdownMs: null
+    reconnectCountdownMs: null,
+    restartConfirmedPlayerIds: []
   };
 }
 

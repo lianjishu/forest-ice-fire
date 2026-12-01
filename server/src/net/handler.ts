@@ -7,6 +7,7 @@ import {
   MAX_ROOM_REQUEST_PAYLOAD_BYTES,
   MAX_ROOMS_PER_IP,
   MAX_SCHEMA_ERRORS,
+  PROTOCOL_VERSION,
   MAX_SOCKET_PAYLOAD_BYTES,
   MAX_INPUTS_PER_SECOND,
   ROOM_CREATE_PER_MINUTE,
@@ -127,7 +128,7 @@ export function installNetwork(
     socket.emit(
       "protocol:error",
       parseServerEvent("protocol:error", {
-        protocolVersion: 1,
+        protocolVersion: PROTOCOL_VERSION,
         code,
         message: message.slice(0, 256),
         retryable
@@ -175,7 +176,7 @@ export function installNetwork(
     socket.emit(
       "protocol:hello",
       parseServerEvent("protocol:hello", {
-        protocolVersion: 1,
+        protocolVersion: PROTOCOL_VERSION,
         socketId: socket.id,
         serverTime: clock.now(),
         transports: ["websocket"]
@@ -232,7 +233,7 @@ export function installNetwork(
           socket.emit(
             "sync:pong",
             parseServerEvent("sync:pong", {
-              protocolVersion: 1,
+              protocolVersion: PROTOCOL_VERSION,
               clientTime: request.payload.clientTime,
               serverTime: now
             })

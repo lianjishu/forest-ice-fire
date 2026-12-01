@@ -20,6 +20,51 @@ test("two desktop players can create, join, move, pause, and reconnect", async (
 
   await expect(host.locator("#countdown-view")).toBeHidden({ timeout: 10_000 });
   await expect(guest.locator("#countdown-view")).toBeHidden({ timeout: 10_000 });
+  const readCameraBounds = () =>
+    host.evaluate(() => {
+      const game = window.game;
+      const frame = game?.registry.get("renderFrame") as
+        { level: { worldWidth: number; worldHeight: number } } | undefined;
+      const gameplay = game?.scene.getScene("gameplay") as
+        | {
+            cameras: {
+              main: {
+                x: number;
+                y: number;
+                width: number;
+                height: number;
+                zoom: number;
+              };
+            };
+          }
+        | null
+        | undefined;
+      const camera = gameplay?.cameras.main;
+      if (!camera || !frame) return null;
+      const halfWidth = camera.width / (2 * camera.zoom);
+      const halfHeight = camera.height / (2 * camera.zoom);
+      return {
+        left: camera.x,
+        right: camera.x + camera.width / camera.zoom,
+        top: camera.y,
+        bottom: camera.y + camera.height / camera.zoom,
+        worldWidth: frame.level.worldWidth,
+        worldHeight: frame.level.worldHeight,
+        zoom: camera.zoom,
+        centerX: camera.x + halfWidth,
+        centerY: camera.y + halfHeight
+      };
+    });
+  await expect.poll(readCameraBounds, { timeout: 10_000 }).not.toBeNull();
+  const cameraBounds = await readCameraBounds();
+  expect(cameraBounds).not.toBeNull();
+  expect(cameraBounds!.zoom).toBeGreaterThan(0);
+  expect(cameraBounds!.left).toBeGreaterThanOrEqual(-1);
+  expect(cameraBounds!.top).toBeGreaterThanOrEqual(-1);
+  expect(cameraBounds!.right).toBeLessThanOrEqual(cameraBounds!.worldWidth + 1);
+  expect(cameraBounds!.bottom).toBeLessThanOrEqual(cameraBounds!.worldHeight + 1);
+  expect(cameraBounds!.centerX).toBeGreaterThan(0);
+  expect(cameraBounds!.centerY).toBeGreaterThan(0);
   const hostPlayerId = await host.evaluate(() => {
     const game = window.game;
     const store = game?.registry.get("store") as

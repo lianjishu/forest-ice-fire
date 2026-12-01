@@ -2,12 +2,21 @@ import Phaser from "phaser";
 import { computeLevelHash, getLevel, type Level } from "@forest-ice-fire/shared";
 import type { AppStore } from "../app/store";
 import { StateRenderer, snapshotToRenderPlayers, type RenderFrame } from "./state-renderer";
+import { createSharedCameraController, type SharedCameraController } from "./shared-camera";
+import { SeparationIndicatorRenderer } from "./separation-indicator-renderer";
 
 export class GameplayScene extends Phaser.Scene {
   private stateRenderer: StateRenderer | null = null;
   private level: Level | null = null;
   private levelHash: string | null = null;
   private lastPlayers: RenderFrame["players"] = [];
+  private readonly sharedCamera: SharedCameraController = createSharedCameraController();
+  private separationIndicator: SeparationIndicatorRenderer | null = null;
+  private reducedMotionQuery: MediaQueryList | null = null;
+  private resetKey: string | null = null;
+  private previousServerTick = -1;
+  private previousPositions = new Map<string, { x: number; y: number; alive: boolean }>();
+  private previousEpochs = new Map<string, number>();
 
   constructor() {
     super("gameplay");
@@ -15,10 +24,31 @@ export class GameplayScene extends Phaser.Scene {
 
   create(): void {
     this.stateRenderer = new StateRenderer(this);
+    this.separationIndicator = new SeparationIndicatorRenderer(this);
+    this.reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    this.sharedCamera.setReducedMotion(this.reducedMotionQuery.matches);
+    this.reducedMotionQuery.addEventListener("change", this.onReducedMotionChange);
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.onShutdown, this);
     this.lastPlayers = [];
   }
 
-  update(): void {
+  private readonly onReducedMotionChange = (event: MediaQueryListEvent): void => {
+    this.sharedCamera.setReducedMotion(event.matches);
+  };
+
+  private onResize(): void {
+    this.applyCamera(0);
+  }
+
+  private onShutdown(): void {
+    this.reducedMotionQuery?.removeEventListener("change", this.onReducedMotionChange);
+    this.scale.off(Phaser.Scale.Events.RESIZE, this.onResize, this);
+    this.separationIndicator?.destroy();
+    this.stateRenderer?.destroy();
+  }
+
+  update(_time: number, delta: number): void {
     const store = this.registry.get("store") as AppStore | undefined;
     const state = store?.getState();
     const snapshot = state?.snapshot;
@@ -59,8 +89,46 @@ export class GameplayScene extends Phaser.Scene {
       this.lastPlayers = snapshotToRenderPlayers(snapshot, state?.localPlayerId ?? null, elements);
     }
     this.stateRenderer.updatePlayers(this.lastPlayers);
-    if (this.lastPlayers[0]) {
-      this.cameras.main.centerOn(this.lastPlayers[0].x + 11, this.lastPlayers[0].y + 15);
+    const nextEpochs = new Map(
+      snapshot.players.map((player) => [player.playerId, player.connectionEpoch])
+    );
+    const discontinuity =
+      this.resetKey !== `${snapshot.runId}:${snapshot.levelAttemptId}` ||
+      snapshot.serverTick < this.previousServerTick ||
+      snapshot.players.some((player) => {
+        const previous = this.previousPositions.get(player.playerId);
+        return (
+          (this.previousEpochs.get(player.playerId) ?? -1) !== player.connectionEpoch ||
+          (previous !== undefined &&
+            (previous.alive !== player.alive ||
+              (previous.alive &&
+                player.alive &&
+                Math.hypot(previous.x - player.x, previous.y - player.y) > 256)))
+        );
+      });
+    if (discontinuity) {
+      const level = this.level;
+      if (!level) return;
+      this.sharedCamera.reset(this.lastPlayers, level);
+      this.resetKey = `${snapshot.runId}:${snapshot.levelAttemptId}`;
     }
+    this.previousServerTick = snapshot.serverTick;
+    this.previousEpochs = nextEpochs;
+    this.previousPositions = new Map(
+      this.lastPlayers.map((player) => [
+        player.playerId,
+        { x: player.x, y: player.y, alive: player.alive }
+      ])
+    );
+    this.applyCamera(delta / 1000);
+  }
+
+  private applyCamera(dtSeconds: number): void {
+    if (!this.level || !this.stateRenderer) return;
+    const viewport = { width: this.cameras.main.width, height: this.cameras.main.height };
+    const state = this.sharedCamera.update(this.lastPlayers, this.level, viewport, dtSeconds);
+    this.cameras.main.setZoom(state.zoom);
+    this.cameras.main.centerOn(state.x, state.y);
+    this.separationIndicator?.draw(state, viewport);
   }
 }

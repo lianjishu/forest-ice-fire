@@ -75,7 +75,10 @@ export class ScreenController {
   leaveRoom(): void {
     const state = this.store.getState();
     if (state.room)
-      this.commands.emit("room:leave", { protocolVersion: 1, roomId: state.room.roomId });
+      this.commands.emit("room:leave", {
+        protocolVersion: PROTOCOL_VERSION,
+        roomId: state.room.roomId
+      });
     this.commands.clearRoomSession();
     this.pendingToken = null;
     this.pendingRoomCode = null;
@@ -85,6 +88,8 @@ export class ScreenController {
       snapshot: null,
       events: [],
       result: null,
+      countdownTicks: null,
+      nextLevelId: null,
       error: null
     });
   }
@@ -93,7 +98,7 @@ export class ScreenController {
     const room = this.store.getState().room;
     if (room)
       this.commands.emit("room:select-element", {
-        protocolVersion: 1,
+        protocolVersion: PROTOCOL_VERSION,
         roomId: room.roomId,
         element
       });
@@ -101,7 +106,36 @@ export class ScreenController {
 
   setReady(ready: boolean): void {
     const room = this.store.getState().room;
-    if (room) this.commands.emit("room:ready", { protocolVersion: 1, roomId: room.roomId, ready });
+    if (room)
+      this.commands.emit("room:ready", {
+        protocolVersion: PROTOCOL_VERSION,
+        roomId: room.roomId,
+        ready
+      });
+  }
+
+  confirmRestart(): void {
+    this.requestRestart(true);
+  }
+
+  cancelRestart(): void {
+    this.requestRestart(false);
+  }
+
+  private requestRestart(confirm: boolean): void {
+    const state = this.store.getState();
+    if (
+      state.connection !== "connected" ||
+      !state.room ||
+      !["playing", "paused", "completed"].includes(state.room.phase)
+    ) {
+      return;
+    }
+    this.commands.emit("match:restart-request", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: state.room.roomId,
+      confirm
+    });
   }
 
   applyServerEvent<K extends ServerEventName>(event: K, payload: ServerEventPayloads[K]): void {
@@ -124,9 +158,25 @@ export class ScreenController {
         this.store.setState({
           screen: "countdown",
           countdownTicks: (payload as ServerEventPayloads["match:started"]).countdownTicks,
+          nextLevelId: null,
           error: null
         });
         break;
+      case "match:level-cleared": {
+        const cleared = payload as ServerEventPayloads["match:level-cleared"];
+        const current = this.store.getState();
+        this.store.setState({
+          room: current.room ? { ...current.room, phase: "level-cleared" } : current.room,
+          snapshot: current.snapshot
+            ? { ...current.snapshot, phase: "level-cleared" }
+            : current.snapshot,
+          screen: "level-cleared",
+          countdownTicks: null,
+          nextLevelId: cleared.nextLevelId,
+          error: null
+        });
+        break;
+      }
       case "match:paused": {
         const paused = payload as ServerEventPayloads["match:paused"];
         const current = this.store.getState();
@@ -162,10 +212,20 @@ export class ScreenController {
         break;
       }
       case "match:completed":
-        this.store.setState({ result: payload as MatchCompleted, screen: "result", error: null });
+        this.store.setState({
+          result: payload as MatchCompleted,
+          screen: "result",
+          nextLevelId: null,
+          error: null
+        });
         break;
       case "match:aborted":
-        this.store.setState({ result: payload as MatchAborted, screen: "result", error: null });
+        this.store.setState({
+          result: payload as MatchAborted,
+          screen: "result",
+          nextLevelId: null,
+          error: null
+        });
         break;
       case "protocol:error":
         this.applyError(payload as ProtocolError);
@@ -206,8 +266,13 @@ export class ScreenController {
       room: state.room ? { ...state.room, phase: snapshot.phase } : state.room,
       snapshot,
       countdownTicks: snapshot.phase === "playing" ? null : state.countdownTicks,
+      nextLevelId: snapshot.phase === "level-cleared" ? state.nextLevelId : null,
       screen:
-        snapshot.phase === "playing" ? "game" : snapshot.phase === "paused" ? "game" : "countdown"
+        snapshot.phase === "playing" || snapshot.phase === "paused"
+          ? "game"
+          : snapshot.phase === "level-cleared"
+            ? "level-cleared"
+            : "countdown"
     });
   }
 
@@ -220,7 +285,9 @@ export class ScreenController {
         room: null,
         snapshot: null,
         localPlayerId: null,
-        result: null
+        result: null,
+        countdownTicks: null,
+        nextLevelId: null
       });
     } else {
       this.store.setState({ error });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  PROTOCOL_VERSION,
   SNAPSHOT_EXPIRY_MS,
   SNAPSHOT_INTERVAL_TICKS,
   type GameSnapshot
@@ -8,7 +9,7 @@ import { SnapshotBuffer } from "./snapshot-buffer";
 
 function snapshot(serverTick: number, runId = "run"): GameSnapshot {
   return {
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
     roomId: "room",
     runId,
     levelAttemptId: "attempt",

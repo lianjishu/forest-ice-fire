@@ -2,21 +2,25 @@ import { randomBytes, randomUUID } from "node:crypto";
 import {
   InputSequenceTracker,
   LEVELS,
+  PROTOCOL_VERSION,
   RECONNECT_COUNTDOWN_MS,
   RECONNECT_GRACE_MS,
   SNAPSHOT_INTERVAL_TICKS,
   TICK_RATE_HZ,
-  getLevel,
+  computeLevelHash,
   parseServerEvent,
+  validateLevel,
   type Element,
   type GameEvent,
   type GameFullState,
   type GameSnapshot,
+  type Level,
   type PlayerInput,
   type RoomPhase,
   type RoomState,
   type ServerEventName,
-  type ServerEventPayloads
+  type ServerEventPayloads,
+  type ValidatedLevel
 } from "@forest-ice-fire/shared";
 import { AuthoritativeWorld } from "../game/world.js";
 
@@ -24,6 +28,21 @@ const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const COUNTDOWN_TICKS = 3 * TICK_RATE_HZ;
 const LEVEL_TRANSITION_TICKS = 2 * TICK_RATE_HZ;
 const RESPAWN_PAUSE_COUNTDOWN_MS = RECONNECT_COUNTDOWN_MS;
+
+function validateLevelCatalog(levels: readonly Level[]): readonly ValidatedLevel[] {
+  return levels.map((level) => {
+    const issues = validateLevel(level);
+    if (issues.length > 0) {
+      const details = issues
+        .map(
+          (issue) => `${issue.code}${issue.objectId ? `[${issue.objectId}]` : ""}: ${issue.message}`
+        )
+        .join("; ");
+      throw new Error(`Invalid level ${level.id}: ${details}`);
+    }
+    return { level, hash: computeLevelHash(level) };
+  });
+}
 
 export interface Clock {
   now(): number;
@@ -96,13 +115,24 @@ export class Room {
   private recoveryPlayerId: string | null = null;
   private recoveryRequiresResume = false;
   private totalDeaths: [number, number] = [0, 0];
+  private totalElapsedTicks = 0;
+  private totalCollectedGems: [number, number] = [0, 0];
+  private readonly levels: readonly ValidatedLevel[];
   private readonly emitter: RoomEmitter;
   private readonly clock: Clock;
 
-  constructor(host: CreateMember, emitter: RoomEmitter, clock: Clock, roomCode: string) {
+  constructor(
+    host: CreateMember,
+    emitter: RoomEmitter,
+    clock: Clock,
+    roomCode: string,
+    /** Test-only catalog injection; network room creation always uses LEVELS. */
+    levels: readonly Level[] = LEVELS
+  ) {
     this.roomCode = roomCode;
     this.emitter = emitter;
     this.clock = clock;
+    this.levels = validateLevelCatalog(levels);
     this.members.set(host.playerId, this.createMember(host));
   }
 
@@ -137,7 +167,7 @@ export class Room {
 
   state(): RoomState {
     return parseServerEvent("room:state", {
-      protocolVersion: 1,
+      protocolVersion: PROTOCOL_VERSION,
       roomId: this.roomId,
       roomCode: this.roomCode,
       revision: this.revision,
@@ -154,7 +184,10 @@ export class Room {
       })),
       reconnectCountdownMs: this.reconnectDeadlineMs
         ? Math.ceil(Math.max(0, this.reconnectDeadlineMs - this.clock.now()))
-        : null
+        : null,
+      restartConfirmedPlayerIds: this.orderedMembers
+        .map((member) => member.playerId)
+        .filter((playerId) => this.restartRequests.has(playerId))
     });
   }
 
@@ -173,7 +206,7 @@ export class Room {
     this.emitter.emit(
       "room:credentials",
       {
-        protocolVersion: 1,
+        protocolVersion: PROTOCOL_VERSION,
         roomId: this.roomId,
         playerId: member.playerId,
         connectionEpoch: member.connectionEpoch,
@@ -227,24 +260,42 @@ export class Room {
         : "waiting";
   }
 
-  startMatch(): void {
-    if (this.phase !== "ready" || this.members.size !== 2) return;
+  private startRun(): void {
     this.runId = randomUUID();
     this.totalDeaths = [0, 0];
+    this.totalElapsedTicks = 0;
+    this.totalCollectedGems = [0, 0];
     this.levelIndex = 0;
     this.startLevel();
   }
 
-  private retainAttemptDeaths(): void {
+  startMatch(): void {
+    if (this.phase !== "ready" || this.members.size !== 2) return;
+    this.startRun();
+  }
+
+  private retainAttemptStats(includeCollectedGems: boolean): void {
     if (!this.world) return;
     for (const [index, player] of this.world.snapshot.players.entries()) {
       this.totalDeaths[index] = (this.totalDeaths[index] ?? 0) + player.deaths;
     }
+    this.totalElapsedTicks += this.world.elapsedTicks;
+    if (!includeCollectedGems) return;
+    const counts = this.orderedMembers.map(
+      (member) =>
+        this.world!.snapshot.collectedGemIds.filter((id) =>
+          this.world!.level.level.gems.some(
+            (gem) => gem.id === id && gem.element === member.element
+          )
+        ).length
+    ) as [number, number];
+    this.totalCollectedGems[0] = (this.totalCollectedGems[0] ?? 0) + counts[0];
+    this.totalCollectedGems[1] = (this.totalCollectedGems[1] ?? 0) + counts[1];
   }
 
-  private startLevel(): void {
-    this.retainAttemptDeaths();
-    const validated = getLevel(LEVELS[this.levelIndex]!.id);
+  private startLevel(retainAttempt = false): void {
+    if (retainAttempt) this.retainAttemptStats(false);
+    const validated = this.levels[this.levelIndex]!;
     const levelAttemptId = randomUUID();
     const world = new AuthoritativeWorld(
       this.roomId,
@@ -274,7 +325,7 @@ export class Room {
       member.latestInput = null;
     }
     this.broadcast("match:started", {
-      protocolVersion: 1,
+      protocolVersion: PROTOCOL_VERSION,
       roomId: this.roomId,
       runId: this.runId!,
       levelAttemptId,
@@ -323,7 +374,7 @@ export class Room {
       this.world.setPaused(true, playerId);
       this.phase = "paused";
       this.broadcast("match:paused", {
-        protocolVersion: 1,
+        protocolVersion: PROTOCOL_VERSION,
         roomId: this.roomId,
         runId: this.runId!,
         pausedByPlayerId: playerId,
@@ -336,7 +387,7 @@ export class Room {
       this.recoveryPlayerId = null;
       this.recoveryRequiresResume = false;
       this.broadcast("match:resumed", {
-        protocolVersion: 1,
+        protocolVersion: PROTOCOL_VERSION,
         roomId: this.roomId,
         runId: this.runId!,
         resumedByPlayerId: playerId,
@@ -349,15 +400,24 @@ export class Room {
   }
 
   requestRestart(playerId: string, confirm: boolean): void {
-    if (!this.world || !["playing", "paused"].includes(this.phase)) {
-      throw new RoomError("INVALID_STATE", "Current level cannot be restarted now", true);
+    const member = this.members.get(playerId);
+    if (!member || member.connectionState !== "connected") {
+      throw new RoomError("NOT_ROOM_MEMBER", "Player is not connected");
+    }
+    if (!this.world || !["playing", "paused", "completed"].includes(this.phase)) {
+      throw new RoomError("INVALID_STATE", "Match cannot be restarted now", true);
     }
     if (!confirm) {
-      this.restartRequests.delete(playerId);
+      if (!this.restartRequests.delete(playerId)) return;
+      this.broadcastState();
       return;
     }
+    if (this.restartRequests.has(playerId)) return;
     this.restartRequests.add(playerId);
-    if (this.restartRequests.size === 2) this.startLevel();
+    this.broadcastState();
+    if (this.restartRequests.size !== 2) return;
+    if (this.phase === "completed") this.startRun();
+    else this.startLevel(true);
   }
 
   leave(playerId: string): void {
@@ -365,7 +425,7 @@ export class Room {
     if (this.isActive && this.world) {
       this.phase = "aborted";
       this.broadcast("match:aborted", {
-        protocolVersion: 1,
+        protocolVersion: PROTOCOL_VERSION,
         roomId: this.roomId,
         runId: this.runId!,
         reason: "player-left"
@@ -374,6 +434,7 @@ export class Room {
       this.world = null;
     }
     this.members.delete(playerId);
+    this.restartRequests.delete(playerId);
     this.phase = "waiting";
     this.reconnectDeadlineMs = null;
     if (this.members.size > 0) this.broadcastState();
@@ -384,6 +445,7 @@ export class Room {
     if (!member) return;
     member.socketId = null;
     member.connectionState = "reconnecting";
+    this.restartRequests.delete(member.playerId);
     member.reconnectDeadlineMs = this.clock.now() + RECONNECT_GRACE_MS;
     this.reconnectDeadlineMs = member.reconnectDeadlineMs;
     this.recoveryPlayerId = member.playerId;
@@ -392,7 +454,7 @@ export class Room {
       this.world.setPaused(true, member.playerId);
       this.phase = "paused";
       this.broadcast("match:paused", {
-        protocolVersion: 1,
+        protocolVersion: PROTOCOL_VERSION,
         roomId: this.roomId,
         runId: this.runId!,
         pausedByPlayerId: member.playerId,
@@ -434,7 +496,7 @@ export class Room {
     this.emitter.emit(
       "room:reconnected",
       {
-        protocolVersion: 1,
+        protocolVersion: PROTOCOL_VERSION,
         roomId: this.roomId,
         playerId: member.playerId,
         connectionEpoch: member.connectionEpoch,
@@ -457,6 +519,7 @@ export class Room {
         now >= member.reconnectDeadlineMs
       ) {
         this.members.delete(member.playerId);
+        this.restartRequests.delete(member.playerId);
         expiredMember = true;
       }
     }
@@ -464,7 +527,7 @@ export class Room {
       if (this.isActive) {
         this.phase = "aborted";
         this.broadcast("match:aborted", {
-          protocolVersion: 1,
+          protocolVersion: PROTOCOL_VERSION,
           roomId: this.roomId,
           runId: this.runId!,
           reason: "opponent-timeout"
@@ -492,7 +555,7 @@ export class Room {
         this.world.setPaused(false, resumedByPlayerId);
         this.phase = "playing";
         this.broadcast("match:resumed", {
-          protocolVersion: 1,
+          protocolVersion: PROTOCOL_VERSION,
           roomId: this.roomId,
           runId: this.runId!,
           resumedByPlayerId,
@@ -517,7 +580,13 @@ export class Room {
     }
     if (this.phase === "level-cleared") {
       this.transitionTicks += 1;
-      if (this.transitionTicks >= LEVEL_TRANSITION_TICKS) this.startLevel();
+      if (this.transitionTicks >= LEVEL_TRANSITION_TICKS) {
+        const nextLevel = this.levels[this.levelIndex + 1];
+        if (nextLevel) {
+          this.levelIndex += 1;
+          this.startLevel();
+        }
+      }
       return true;
     }
     if (this.world.phase === "playing" && this.world.serverTick % SNAPSHOT_INTERVAL_TICKS === 0) {
@@ -539,35 +608,28 @@ export class Room {
 
   private onLevelCleared(): void {
     const snapshot = this.snapshot();
-    const nextLevel = LEVELS[this.levelIndex + 1];
+    const elapsedTicks = this.world!.elapsedTicks;
+    const nextLevel = this.levels[this.levelIndex + 1];
+    this.retainAttemptStats(true);
     this.phase = nextLevel ? "level-cleared" : "completed";
     this.transitionTicks = 0;
     this.broadcast("match:level-cleared", {
-      protocolVersion: 1,
+      protocolVersion: PROTOCOL_VERSION,
       roomId: this.roomId,
       runId: this.runId!,
       levelAttemptId: snapshot.levelAttemptId,
       levelId: snapshot.levelId,
-      elapsedTicks: snapshot.serverTick,
-      nextLevelId: nextLevel?.id ?? null
+      elapsedTicks,
+      nextLevelId: nextLevel?.level.id ?? null
     });
     if (!nextLevel) {
-      this.retainAttemptDeaths();
-      const counts = this.orderedMembers.map(
-        (member) =>
-          snapshot.collectedGemIds.filter((id) =>
-            this.world!.level.level.gems.some(
-              (gem) => gem.id === id && gem.element === member.element
-            )
-          ).length
-      ) as [number, number];
       this.broadcast("match:completed", {
-        protocolVersion: 1,
+        protocolVersion: PROTOCOL_VERSION,
         roomId: this.roomId,
         runId: this.runId!,
-        elapsedTicks: snapshot.serverTick,
+        elapsedTicks: this.totalElapsedTicks,
         totalDeaths: this.totalDeaths,
-        collectedGems: counts
+        collectedGems: this.totalCollectedGems
       });
     }
     this.broadcastState();
@@ -602,7 +664,9 @@ export class RoomManager {
 
   constructor(
     private readonly emitter: RoomEmitter,
-    private readonly clock: Clock
+    private readonly clock: Clock,
+    /** Test-only catalog injection; network room creation always uses LEVELS. */
+    private readonly levels: readonly Level[] = LEVELS
   ) {}
 
   create(input: Omit<CreateMember, "reconnectToken">): Room {
@@ -615,7 +679,8 @@ export class RoomManager {
       { ...input, reconnectToken: randomBytes(32).toString("base64url") },
       this.emitter,
       this.clock,
-      code
+      code,
+      this.levels
     );
     this.rooms.set(room.roomId, room);
     this.roomsByCode.set(code, room);

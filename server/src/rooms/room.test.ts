@@ -4,6 +4,7 @@ import {
   RECONNECT_COUNTDOWN_MS,
   TICK_MS,
   LEVELS,
+  PROTOCOL_VERSION,
   parseServerEvent,
   type Level,
   type PlayerInput,
@@ -31,7 +32,7 @@ interface EmittedEvent {
   target?: string | undefined;
 }
 
-function setup() {
+function setup(levels: readonly Level[] = LEVELS) {
   const clock = new FakeClock();
   const events: EmittedEvent[] = [];
   const emitter: RoomEmitter = {
@@ -39,7 +40,7 @@ function setup() {
       events.push({ event, payload, target });
     }
   };
-  const manager = new RoomManager(emitter, clock);
+  const manager = new RoomManager(emitter, clock, levels);
   const host = manager.create({
     playerId: "host",
     displayName: "Host",
@@ -80,7 +81,7 @@ function makeInput(
   overrides: Partial<PlayerInput> = {}
 ): PlayerInput {
   return {
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
     roomId: room.roomId,
     playerId,
     connectionEpoch: 0,
@@ -90,6 +91,50 @@ function makeInput(
     jumpPressId: 0,
     ...overrides
   };
+}
+
+function makeRestartLevel(): Level {
+  return {
+    id: "forest-01",
+    theme: "forest",
+    version: 1,
+    worldWidth: 400,
+    worldHeight: 700,
+    spawns: { fire: { x: 40, y: 610 }, ice: { x: 80, y: 610 } },
+    platforms: [
+      { id: "ground", x: 0, y: 640, width: 400, height: 32, oneWay: false, material: "ground" }
+    ],
+    hazards: [],
+    gems: [
+      { id: "fire-gem-start", element: "fire", x: 40, y: 600 },
+      { id: "fire-gem-exit", element: "fire", x: 140, y: 600 },
+      { id: "ice-gem", element: "ice", x: 80, y: 600 }
+    ],
+    checkpoints: [],
+    exits: [
+      { id: "fire-exit", element: "fire", x: 80, y: 580, width: 300, height: 60 },
+      { id: "ice-exit", element: "ice", x: 80, y: 580, width: 300, height: 60 }
+    ],
+    decorations: [],
+    teachingHints: [],
+    suggestedPacing: "tutorial"
+  };
+}
+
+function completeLevel(room: ReturnType<typeof setup>["host"], clock: FakeClock): void {
+  advanceTicks(room, clock, 180);
+  room.acceptInput("host", makeInput(room, "host", 1, { axis: 1 }));
+  room.acceptInput("guest", makeInput(room, "guest", 1, { axis: 1 }));
+  for (let tick = 0; tick < 52; tick += 1) {
+    clock.advance(TICK_MS);
+    room.tick();
+    if (tick === 40) room.acceptInput("guest", makeInput(room, "guest", 2));
+  }
+  room.acceptInput("host", makeInput(room, "host", 2));
+  for (let tick = 0; tick < 100 && room.phase !== "completed"; tick += 1) {
+    clock.advance(TICK_MS);
+    room.tick();
+  }
 }
 
 function expectValidEvents(events: EmittedEvent[]): void {
@@ -268,6 +313,140 @@ describe("Room", () => {
     );
   });
 
+  it.each(["playing", "paused"] as const)(
+    "projects confirmations in member order and broadcasts only effective changes while %s",
+    (phase) => {
+      const { host, clock, events } = setup();
+      startMatch(host);
+      advanceTicks(host, clock, 180);
+      if (phase === "paused") host.requestPause("host");
+      events.length = 0;
+
+      host.requestRestart("guest", true);
+      expect(host.state().restartConfirmedPlayerIds).toEqual(["guest"]);
+      expect(events.filter(({ event }) => event === "room:state")).toHaveLength(1);
+      expect(events.at(-1)?.payload).toMatchObject({ restartConfirmedPlayerIds: ["guest"] });
+
+      events.length = 0;
+      host.requestRestart("guest", false);
+      expect(host.state().restartConfirmedPlayerIds).toEqual([]);
+      expect(events.at(-1)?.payload).toMatchObject({ restartConfirmedPlayerIds: [] });
+
+      events.length = 0;
+      host.requestRestart("guest", true);
+      expect(events.filter(({ event }) => event === "room:state")).toHaveLength(1);
+      events.length = 0;
+      host.requestRestart("guest", true);
+      expect(events).toEqual([]);
+      host.requestRestart("host", false);
+      expect(events).toEqual([]);
+
+      host.requestRestart("host", true);
+      expect(host.state().restartConfirmedPlayerIds).toEqual([]);
+      expect(events.find(({ event }) => event === "room:state")?.payload).toMatchObject({
+        restartConfirmedPlayerIds: ["host", "guest"]
+      });
+      expect(events.filter(({ event }) => event === "room:state").at(-1)?.payload).toMatchObject({
+        restartConfirmedPlayerIds: []
+      });
+    }
+  );
+
+  it("cancels a pending restart and clears a disconnected member's confirmation", () => {
+    const { host, clock, events } = setup();
+    startMatch(host);
+    advanceTicks(host, clock, 180);
+
+    host.requestRestart("guest", true);
+    host.requestRestart("host", true);
+    expect(host.state().restartConfirmedPlayerIds).toEqual([]);
+
+    advanceTicks(host, clock, 180);
+    host.requestRestart("host", true);
+    host.requestRestart("guest", true);
+    expect(host.state().restartConfirmedPlayerIds).toEqual([]);
+
+    advanceTicks(host, clock, 180);
+    host.requestRestart("guest", true);
+    events.length = 0;
+    host.disconnect("guest-socket");
+    expect(host.state().restartConfirmedPlayerIds).toEqual([]);
+    expect(events.at(-1)).toMatchObject({
+      event: "room:state",
+      payload: { phase: "paused", restartConfirmedPlayerIds: [] }
+    });
+  });
+
+  it("requires a connected room member and a restartable phase", () => {
+    const { host, clock } = setup();
+    expect(() => host.requestRestart("host", true)).toThrow(
+      expect.objectContaining({ code: "INVALID_STATE" })
+    );
+    startMatch(host);
+    expect(() => host.requestRestart("host", true)).toThrow(
+      expect.objectContaining({ code: "INVALID_STATE" })
+    );
+    advanceTicks(host, clock, 180);
+    expect(() => host.requestRestart("missing", true)).toThrow(
+      expect.objectContaining({ code: "NOT_ROOM_MEMBER" })
+    );
+    host.disconnect("guest-socket");
+    expect(() => host.requestRestart("guest", true)).toThrow(
+      expect.objectContaining({ code: "NOT_ROOM_MEMBER" })
+    );
+    host.phase = "level-cleared";
+    expect(() => host.requestRestart("host", true)).toThrow(
+      expect.objectContaining({ code: "INVALID_STATE" })
+    );
+    host.phase = "aborted";
+    expect(() => host.requestRestart("host", true)).toThrow(
+      expect.objectContaining({ code: "INVALID_STATE" })
+    );
+    expect(host.state().restartConfirmedPlayerIds).toEqual([]);
+  });
+
+  it("starts a fresh run from completed only after both players confirm", () => {
+    const { host, clock, events } = setup([makeRestartLevel()]);
+    startMatch(host);
+    completeLevel(host, clock);
+    expect(host.phase).toBe("completed");
+    const oldRunId = host.runId;
+    const oldAttemptId = host.world?.snapshot.levelAttemptId;
+    events.length = 0;
+
+    host.requestRestart("guest", true);
+    expect(host.phase).toBe("completed");
+    expect(host.runId).toBe(oldRunId);
+    expect(host.state().restartConfirmedPlayerIds).toEqual(["guest"]);
+    expect(events.some(({ event }) => event === "match:started")).toBe(false);
+    host.requestRestart("guest", true);
+    host.requestRestart("host", true);
+
+    expect(host.phase).toBe("countdown");
+    expect(host.runId).not.toBe(oldRunId);
+    expect(host.world?.snapshot.levelAttemptId).not.toBe(oldAttemptId);
+    expect(host.world?.snapshot.levelId).toBe("forest-01");
+    expect(host).toMatchObject({
+      levelIndex: 0,
+      totalDeaths: [0, 0],
+      totalElapsedTicks: 0,
+      totalCollectedGems: [0, 0]
+    });
+    expect(host.state().restartConfirmedPlayerIds).toEqual([]);
+    expect(events.filter(({ event }) => event === "match:started")).toHaveLength(1);
+    expectValidEvents(events);
+  });
+
+  it("rejects duplicate confirmation ids in the room state schema", () => {
+    const { host } = setup();
+    expect(() =>
+      parseServerEvent("room:state", {
+        ...host.state(),
+        restartConfirmedPlayerIds: ["host", "host"]
+      })
+    ).toThrow();
+  });
+
   it("restarts the current attempt only after both players confirm", () => {
     const { host, clock } = setup();
     startMatch(host);
@@ -282,6 +461,58 @@ describe("Room", () => {
     expect(host.world?.snapshot.levelAttemptId).not.toBe(firstAttempt);
     expect(host.phase).toBe("countdown");
     expect(host.world?.serverTick).toBe(0);
+  });
+
+  it("retains restart gameplay time without duplicating abandoned gems", () => {
+    const { host, clock, events } = setup([makeRestartLevel()]);
+    startMatch(host);
+    advanceTicks(host, clock, 180);
+    advanceTicks(host, clock, 10);
+    expect(host.world?.elapsedTicks).toBe(10);
+    expect(host.world?.snapshot.collectedGemIds).toEqual(["fire-gem-start", "ice-gem"]);
+
+    host.requestPause("host");
+    advanceTicks(host, clock, 120);
+    expect(host.world?.elapsedTicks).toBe(10);
+    host.requestRestart("host", true);
+    host.requestRestart("guest", true);
+    expect(host.phase).toBe("countdown");
+    expect(host.world?.elapsedTicks).toBe(0);
+    expect(host.world?.snapshot.collectedGemIds).toEqual([]);
+
+    advanceTicks(host, clock, 180);
+    host.acceptInput("host", makeInput(host, "host", 1, { axis: 1 }));
+    host.acceptInput("guest", makeInput(host, "guest", 1, { axis: 1 }));
+    for (let tick = 0; tick < 52; tick += 1) {
+      clock.advance(TICK_MS);
+      host.tick();
+      if (tick === 40) host.acceptInput("guest", makeInput(host, "guest", 2));
+    }
+    host.acceptInput("host", makeInput(host, "host", 2));
+    for (let tick = 0; tick < 100 && host.phase !== "completed"; tick += 1) {
+      clock.advance(TICK_MS);
+      host.tick();
+    }
+
+    expect(host.phase).toBe("completed");
+    expect(host.world?.elapsedTicks).toBe(100);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        event: "match:level-cleared",
+        payload: expect.objectContaining({ elapsedTicks: 100, nextLevelId: null })
+      })
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        event: "match:completed",
+        payload: expect.objectContaining({
+          elapsedTicks: 110,
+          totalDeaths: [0, 0],
+          collectedGems: [2, 1]
+        })
+      })
+    );
+    expectValidEvents(events);
   });
 
   it("reports an empty room after the final reconnect grace expires", () => {
@@ -330,23 +561,21 @@ describe("Room", () => {
   });
 
   it("counts retained and final-attempt deaths exactly once on completion", () => {
-    const { host, clock, events } = setup();
+    const level = makeRestartLevel();
+    const { host, clock, events } = setup([level]);
     startMatch(host);
-    const abandoned = host.world!.level.level;
+    const fatalLevel: Level = {
+      ...level,
+      hazards: [{ id: "fatal-water", kind: "water", x: 24, y: 608, width: 48, height: 32 }]
+    };
     host.world = new AuthoritativeWorld(
       host.roomId,
-      {
-        level: {
-          ...abandoned,
-          hazards: [{ id: "fatal-water", kind: "water", x: 96, y: 620, width: 48, height: 36 }]
-        },
-        hash: host.world!.level.hash
-      },
+      { level: fatalLevel, hash: host.world!.level.hash },
       host.runId!,
       "abandoned-attempt",
       [
-        { playerId: "host", element: "fire", position: abandoned.spawns.fire },
-        { playerId: "guest", element: "ice", position: abandoned.spawns.ice }
+        { playerId: "host", element: "fire", position: level.spawns.fire },
+        { playerId: "guest", element: "ice", position: level.spawns.ice }
       ]
     );
     host.world.start(0);
@@ -357,57 +586,49 @@ describe("Room", () => {
     expect(host.world.snapshot.players[0]?.deaths).toBe(1);
 
     host.phase = "playing";
-    host.levelIndex = LEVELS.length - 1;
     host.requestRestart("host", true);
     host.requestRestart("guest", true);
     expect(host).toMatchObject({ totalDeaths: [1, 0] });
 
-    const finalLevel: Level = {
-      ...LEVELS[LEVELS.length - 1]!,
-      worldWidth: 400,
-      spawns: { fire: { x: 96, y: 600 }, ice: { x: 200, y: 600 } },
-      platforms: [
-        { id: "ground", x: 0, y: 640, width: 400, height: 32, oneWay: false, material: "ground" }
-      ],
-      hazards: [{ id: "fatal-water", kind: "water", x: 96, y: 608, width: 48, height: 32 }],
-      gems: [
-        { id: "fire-gem", element: "fire", x: 350, y: 600 },
-        { id: "ice-gem", element: "ice", x: 350, y: 600 }
-      ],
-      checkpoints: [
-        { id: "fire-checkpoint", element: "fire", x: 96, y: 600, width: 32, height: 40 }
-      ],
-      exits: [
-        { id: "fire-exit", element: "fire", x: 200, y: 580, width: 48, height: 60 },
-        { id: "ice-exit", element: "ice", x: 200, y: 580, width: 48, height: 60 }
-      ],
-      decorations: [],
-      teachingHints: []
-    };
     host.world = new AuthoritativeWorld(
       host.roomId,
-      { level: finalLevel, hash: "aaaaaaaaaaaaaaaa" },
+      { level: fatalLevel, hash: host.world!.level.hash },
       host.runId!,
       "final-attempt",
       [
-        { playerId: "host", element: "fire", position: finalLevel.spawns.fire },
-        { playerId: "guest", element: "ice", position: finalLevel.spawns.ice }
+        { playerId: "host", element: "fire", position: level.spawns.fire },
+        { playerId: "guest", element: "ice", position: level.spawns.ice }
       ]
     );
     host.world.start(0);
     host.phase = "playing";
+    advanceTicks(host, clock, 180);
     host.acceptInput("host", makeInput(host, "host", 1, { axis: 1 }));
-    for (let tick = 0; tick < 400; tick += 1) {
+    host.acceptInput("guest", makeInput(host, "guest", 1, { axis: 1 }));
+    for (let tick = 0; tick < 250; tick += 1) {
       clock.advance(TICK_MS);
-      if (tick === 270) host.acceptInput("host", makeInput(host, "host", 2));
+      if (tick === 40) host.acceptInput("guest", makeInput(host, "guest", 2));
+      if (tick === 111) host.acceptInput("host", makeInput(host, "host", 2));
       host.tick();
     }
 
     expect(host.phase).toBe("completed");
+    expect(host.world?.snapshot.players[0]?.deaths).toBe(1);
+    const finalElapsedTicks = host.world?.elapsedTicks;
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        event: "match:level-cleared",
+        payload: expect.objectContaining({ elapsedTicks: finalElapsedTicks })
+      })
+    );
     expect(events).toContainEqual(
       expect.objectContaining({
         event: "match:completed",
-        payload: expect.objectContaining({ totalDeaths: [2, 0] })
+        payload: expect.objectContaining({
+          elapsedTicks: (finalElapsedTicks ?? 0) + 1,
+          totalDeaths: [2, 0],
+          collectedGems: [2, 1]
+        })
       })
     );
     expectValidEvents(events);

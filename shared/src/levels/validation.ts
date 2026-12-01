@@ -1,5 +1,8 @@
 import type { Level } from "./schema.js";
 import { pointInsideRect, rectInsideWorld, rectsOverlap, type Rect } from "./geometry.js";
+import { measureJumpMetrics } from "../simulation/jump-metrics.js";
+import { fromFixedPoint } from "../simulation/fixed-point.js";
+import { DEFAULT_CHARACTER_TUNING } from "../tuning/character.js";
 
 export interface LevelValidationIssue {
   code:
@@ -15,9 +18,24 @@ export interface LevelValidationIssue {
   objectId?: string;
 }
 
-const KEY_ROUTE_MAX_GAP = 170;
-const KEY_ROUTE_MAX_RISE = 112;
-const ACCESS_VERTICAL_RANGE = 128;
+const jumpMetrics = measureJumpMetrics();
+const bodyWidthPx = fromFixedPoint(DEFAULT_CHARACTER_TUNING.bodyWidth);
+const bodyHeightPx = fromFixedPoint(DEFAULT_CHARACTER_TUNING.bodyHeight);
+
+// Leave a small discrete-collision safety margin instead of accepting exact apex/edge contact.
+const JUMP_REACH_SAFETY_MARGIN_PX = 1;
+const JUMP_RISE_SAFETY_MARGIN_PX = 1;
+const MAX_ROUTE_GAP_PX = jumpMetrics.horizontalReachPx - JUMP_REACH_SAFETY_MARGIN_PX;
+const MAX_ROUTE_RISE_PX = jumpMetrics.apexPx - JUMP_RISE_SAFETY_MARGIN_PX;
+
+// A collected rect can overlap the character from standing height through its measured apex.
+const CONTENT_ACCESS_VERTICAL_TOLERANCE_PX = 0;
+const MAX_CONTENT_HEIGHT_ABOVE_PLATFORM_PX =
+  jumpMetrics.apexPx + bodyHeightPx + CONTENT_ACCESS_VERTICAL_TOLERANCE_PX;
+
+// Spawns are authoritative top-left body positions: require real support and exact foot contact.
+const SPAWN_EDGE_OVERLAP_PX = 1;
+const SPAWN_VERTICAL_TOLERANCE_PX = 0;
 
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize);
@@ -56,7 +74,8 @@ function platformAccessPlatforms(level: Level): number[] {
       if (!a || !b) continue;
       const horizontalGap = Math.max(0, b.x - (a.x + a.width), a.x - (b.x + b.width));
       const rise = a.y - b.y;
-      if (horizontalGap <= KEY_ROUTE_MAX_GAP && rise <= KEY_ROUTE_MAX_RISE && rise >= -256) {
+      // Downward routes need no separate gravity constant: falling only increases airtime.
+      if (horizontalGap <= MAX_ROUTE_GAP_PX && rise <= MAX_ROUTE_RISE_PX) {
         adjacency[left]?.add(right);
         adjacency[right]?.add(left);
       }
@@ -70,9 +89,9 @@ function platformAccessPlatforms(level: Level): number[] {
     if (!platform) continue;
     for (const spawn of Object.values(level.spawns)) {
       if (
-        spawn.x >= platform.x - 24 &&
-        spawn.x <= platform.x + platform.width + 24 &&
-        Math.abs(spawn.y + 30 - platform.y) <= 64
+        spawn.x <= platform.x + platform.width - SPAWN_EDGE_OVERLAP_PX &&
+        spawn.x + bodyWidthPx >= platform.x + SPAWN_EDGE_OVERLAP_PX &&
+        Math.abs(spawn.y + bodyHeightPx - platform.y) <= SPAWN_VERTICAL_TOLERANCE_PX
       ) {
         reachable.add(index);
         queue.push(index);
@@ -102,8 +121,11 @@ function hasAccess(level: Level, object: Rect, reachablePlatforms: number[]): bo
       object.x - (platform.x + platform.width),
       platform.x - (object.x + object.width)
     );
-    const topDistance = Math.abs(object.y + object.height - platform.y);
-    return horizontalDistance <= 48 && topDistance <= ACCESS_VERTICAL_RANGE;
+    const bottomDistanceFromPlatform = object.y + object.height - platform.y;
+    const withinVerticalAccess =
+      bottomDistanceFromPlatform >= 0 ||
+      -bottomDistanceFromPlatform <= MAX_CONTENT_HEIGHT_ABOVE_PLATFORM_PX;
+    return horizontalDistance <= MAX_ROUTE_GAP_PX && withinVerticalAccess;
   });
 }
 

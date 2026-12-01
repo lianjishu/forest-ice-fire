@@ -92,20 +92,20 @@ const overlay = createOverlayController(root, store, {
   togglePause() {
     const state = store.getState();
     if (state.room && state.snapshot?.phase === "playing") {
-      connection.emit("pause:request", { protocolVersion: 1, roomId: state.room.roomId });
+      connection.emit("pause:request", {
+        protocolVersion: PROTOCOL_VERSION,
+        roomId: state.room.roomId
+      });
     } else if (state.room && state.snapshot?.phase === "paused") {
-      connection.emit("pause:request", { protocolVersion: 1, roomId: state.room.roomId });
+      connection.emit("pause:request", {
+        protocolVersion: PROTOCOL_VERSION,
+        roomId: state.room.roomId
+      });
     }
   },
-  restart() {
-    const room = store.getState().room;
-    if (room)
-      connection.emit("match:restart-request", {
-        protocolVersion: 1,
-        roomId: room.roomId,
-        confirm: true
-      });
-  }
+  restart: () => screenController.confirmRestart(),
+  confirmRestart: () => screenController.confirmRestart(),
+  cancelRestart: () => screenController.cancelRestart()
 });
 
 const connection = createTypedConnection(store, {
@@ -128,6 +128,7 @@ const sceneForScreen: Record<ScreenState, string> = {
   lobby: "lobby",
   room: "room-preview",
   countdown: "gameplay",
+  "level-cleared": "gameplay",
   game: "gameplay",
   result: "gameplay"
 };

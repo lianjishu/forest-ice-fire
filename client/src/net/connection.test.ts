@@ -51,7 +51,7 @@ describe("typed connection", () => {
       expect.objectContaining({ transports: ["websocket"] })
     );
     socket.fire("protocol:hello", {
-      protocolVersion: 1,
+      protocolVersion: PROTOCOL_VERSION,
       socketId: "s",
       serverTime: 1,
       transports: ["websocket"]

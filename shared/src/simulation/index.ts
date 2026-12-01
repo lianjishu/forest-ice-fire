@@ -37,6 +37,12 @@ export {
 } from "./character.js";
 
 export {
+  JUMP_MEASUREMENT_MAX_TICKS,
+  measureJumpMetrics,
+  type JumpMetrics
+} from "./jump-metrics.js";
+
+export {
   DEFAULT_CHARACTER_TUNING,
   CHARACTER_BODY_WIDTH,
   CHARACTER_BODY_HEIGHT,

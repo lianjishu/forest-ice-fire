@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { GameSnapshot } from "@forest-ice-fire/shared";
+import { PROTOCOL_VERSION, type GameSnapshot } from "@forest-ice-fire/shared";
 import { interpolateRemote } from "./interpolation";
 
 function snapshot(tick: number, x: number): GameSnapshot {
   return {
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
     roomId: "r",
     runId: "run",
     levelAttemptId: "a",

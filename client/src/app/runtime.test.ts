@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { getLevel, type GameEvent, type GameFullState } from "@forest-ice-fire/shared";
+import {
+  PROTOCOL_VERSION,
+  getLevel,
+  type GameEvent,
+  type GameFullState
+} from "@forest-ice-fire/shared";
 import { createAppStore } from "./store";
 import type { ScreenController } from "./screen-controller";
 import { createRuntime } from "./runtime";
@@ -9,7 +14,7 @@ import { PredictionController } from "../net/prediction";
 function fullState(overrides: Partial<GameFullState> = {}): GameFullState {
   const level = getLevel("forest-01");
   return {
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
     roomId: "room",
     runId: "run",
     levelAttemptId: "attempt",
@@ -94,7 +99,7 @@ function setup() {
     cancel: vi.fn()
   });
   runtime.applyServerEvent("room:credentials", {
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
     roomId: "room",
     playerId: "p1",
     connectionEpoch: 1,
@@ -107,6 +112,8 @@ function setup() {
     runtime,
     tick: () => tick?.(),
     registry,
+    sampler,
+    prediction,
     advance: (ms: number) => {
       now += ms;
     }
@@ -127,6 +134,65 @@ describe("runtime", () => {
     const count = emit.mock.calls.length;
     tick();
     expect(emit.mock.calls.length).toBe(count);
+    runtime.dispose();
+  });
+
+  it("stops input and prediction during level transition, then resumes on a new level", () => {
+    const { store, emit, runtime, tick, registry, sampler, prediction } = setup();
+    tick();
+    const inputCount = emit.mock.calls.length;
+    const step = vi.spyOn(prediction, "step");
+    const reset = vi.spyOn(prediction, "reset");
+
+    runtime.applyServerEvent("match:level-cleared", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: "room",
+      runId: "run",
+      levelAttemptId: "attempt",
+      levelId: "forest-01",
+      elapsedTicks: 120,
+      nextLevelId: "ice-cave-01"
+    });
+    tick();
+    expect(sampler.clear).toHaveBeenCalled();
+    expect(step).not.toHaveBeenCalled();
+    expect(emit.mock.calls.length).toBe(inputCount);
+
+    const nextLevel = getLevel("ice-cave-01");
+    runtime.applyServerEvent("game:full-state", {
+      ...fullState({
+        levelAttemptId: "next-attempt",
+        levelId: nextLevel.level.id,
+        levelHash: nextLevel.hash,
+        serverTick: 0,
+        phase: "countdown",
+        reason: "level-start"
+      }),
+      players: fullState().players.map((player) => ({ ...player, ackInputSeq: 0 }))
+    });
+    store.setState({ screen: "countdown" });
+    expect(reset).toHaveBeenCalled();
+    tick();
+    expect(emit.mock.calls.length).toBe(inputCount);
+    expect(registry.get("renderFrame")).toMatchObject({ level: { id: "ice-cave-01" } });
+
+    runtime.applyServerEvent("game:full-state", {
+      ...fullState({
+        levelAttemptId: "next-attempt",
+        levelId: nextLevel.level.id,
+        levelHash: nextLevel.hash,
+        serverTick: 181,
+        reason: "level-start"
+      }),
+      players: fullState().players.map((player) => ({ ...player, ackInputSeq: 0 }))
+    });
+    store.setState({ screen: "game" });
+    tick();
+    expect(emit.mock.calls.length).toBe(inputCount + 1);
+    expect(emit).toHaveBeenLastCalledWith(
+      "player:input",
+      expect.objectContaining({ inputSeq: 1, axis: 1 })
+    );
     runtime.dispose();
   });
 
@@ -181,7 +247,7 @@ describe("runtime", () => {
     const { store, emit, runtime, tick, advance } = setup();
     tick();
     runtime.applyServerEvent("match:paused", {
-      protocolVersion: 1,
+      protocolVersion: PROTOCOL_VERSION,
       roomId: "room",
       runId: "run",
       pausedByPlayerId: "p2",
@@ -191,7 +257,7 @@ describe("runtime", () => {
     advance(5000);
     tick();
     runtime.applyServerEvent("match:resumed", {
-      protocolVersion: 1,
+      protocolVersion: PROTOCOL_VERSION,
       roomId: "room",
       runId: "run",
       resumedByPlayerId: "p2",
@@ -212,7 +278,7 @@ describe("runtime", () => {
   it("requests full-state on event gaps", () => {
     const { emit, runtime } = setup();
     runtime.applyServerEvent("game:event", {
-      protocolVersion: 1,
+      protocolVersion: PROTOCOL_VERSION,
       roomId: "room",
       runId: "run",
       levelAttemptId: "attempt",

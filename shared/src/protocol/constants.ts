@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 1 as const;
+export const PROTOCOL_VERSION = 2 as const;
 
 export const TICK_RATE_HZ = 60;
 export const SNAPSHOT_RATE_HZ = 20;

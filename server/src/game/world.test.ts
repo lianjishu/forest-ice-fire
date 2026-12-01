@@ -3,6 +3,7 @@ import {
   GameEventSchema,
   GameFullStateSchema,
   GameSnapshotSchema,
+  PROTOCOL_VERSION,
   computeLevelHash,
   type GameEvent,
   type Level,
@@ -61,7 +62,7 @@ function input(
   overrides: Partial<PlayerInput> = {}
 ): PlayerInput {
   return {
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
     roomId: world.roomId,
     playerId,
     connectionEpoch: 0,
@@ -299,13 +300,87 @@ describe("AuthoritativeWorld", () => {
     expect(world.snapshot.collectedGemIds).toEqual(["fire-gem"]);
   });
 
-  it("requires both exits to be held for 60 consecutive ticks", () => {
-    const world = makeWorld();
+  it("requires every player to collect all of their own gems before exits count", () => {
+    const level = makeLevel({
+      gems: [
+        { id: "fire-gem", element: "fire", x: 10, y: 84 },
+        { id: "ice-gem", element: "ice", x: 450, y: 84 }
+      ]
+    });
+    const world = makeWorld(level);
     startPlaying(world);
     world.drainEvents();
+
+    advance(world, 90);
+    expect(world.snapshot.collectedGemIds).toEqual(["fire-gem"]);
+    expect(world.snapshot.exitHoldTicks).toEqual([60, 0]);
+    expect(world.phase).toBe("playing");
+    expect(eventKinds(world.drainEvents())).toEqual(["gem-collected", "exit-armed", "exit-armed"]);
+
+    world.acceptInput("ice-player", input(world, "ice-player", 1, { axis: 1 }), 0);
+    advance(world, 60);
+    expect(world.snapshot.collectedGemIds).toEqual(["fire-gem", "ice-gem"]);
+    expect(world.snapshot.exitHoldTicks).toEqual([12, 0]);
+    world.acceptInput("ice-player", input(world, "ice-player", 2, { axis: -1 }), 0);
+    advance(world, 60);
+    expect(world.snapshot.exitHoldTicks).toEqual([60, 11]);
+    expect(world.phase).toBe("playing");
+    world.drainEvents();
+
+    world.acceptInput("ice-player", input(world, "ice-player", 3), 0);
+    advance(world, 48);
+    expect(world.phase).toBe("playing");
+    expect(world.snapshot.exitHoldTicks).toEqual([60, 59]);
+    world.tick();
+    expect(world.phase).toBe("level-cleared");
+  });
+
+  it("resets exit holds when a player dies", () => {
+    const level = makeLevel({
+      gems: [
+        { id: "fire-gem", element: "fire", x: 10, y: 70 },
+        { id: "ice-gem", element: "ice", x: 250, y: 70 }
+      ],
+      hazards: [{ id: "exit-spikes", kind: "spikes", x: 0, y: 40, width: 60, height: 10 }]
+    });
+    const world = makeWorld(level);
+    startPlaying(world);
+    advance(world, 20);
+    expect(world.snapshot.collectedGemIds).toEqual(["fire-gem", "ice-gem"]);
+    expect(world.snapshot.exitHoldTicks).toEqual([20, 20]);
+    world.acceptInput(
+      "fire-player",
+      input(world, "fire-player", 1, { jumpHeld: true, jumpPressId: 1 }),
+      0
+    );
+    advance(world, 8);
+    expect(world.snapshot.players[0]).toMatchObject({ alive: false, deaths: 1 });
+    expect(world.snapshot.exitHoldTicks).toEqual([0, 28]);
+
+    advance(world, 52);
+    expect(world.phase).toBe("playing");
+    expect(world.snapshot.players[0]).toMatchObject({ alive: false, deaths: 1 });
+    expect(world.snapshot.exitHoldTicks).toEqual([0, 60]);
+  });
+
+  it("requires both exits to be held for 60 consecutive ticks", () => {
+    const level = makeLevel({
+      gems: [
+        { id: "fire-gem", element: "fire", x: 10, y: 84 },
+        { id: "ice-gem", element: "ice", x: 250, y: 84 }
+      ]
+    });
+    const world = makeWorld(level);
+    startPlaying(world);
     advance(world, 30);
+    expect(world.snapshot.collectedGemIds).toEqual(["fire-gem", "ice-gem"]);
     expect(world.snapshot.exitHoldTicks).toEqual([30, 30]);
-    expect(eventKinds(world.drainEvents())).toEqual(["exit-armed", "exit-armed"]);
+    expect(eventKinds(world.drainEvents())).toEqual([
+      "gem-collected",
+      "gem-collected",
+      "exit-armed",
+      "exit-armed"
+    ]);
 
     world.acceptInput("fire-player", input(world, "fire-player", 1, { axis: -1 }), 0);
     advance(world, 6);

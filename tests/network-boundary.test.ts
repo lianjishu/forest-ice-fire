@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createGameServer, type GameServer } from "@forest-ice-fire/server";
 import {
   INPUT_BUCKET_CAPACITY,
+  PROTOCOL_VERSION,
   RECONNECT_GRACE_MS,
   type ClientToServerEvents,
   type GameSnapshot,
@@ -101,7 +102,7 @@ async function createRoom(address: string, name = "Host") {
   const statePromise = nextEvent(socket, "room:state");
   const credentialsPromise = nextEvent(socket, "room:credentials");
   socket.emit("room:create", {
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
     displayName: name,
     preferredElement: "fire"
   });
@@ -114,7 +115,7 @@ async function joinRoom(address: string, roomCode: string, reconnectToken?: stri
   const statePromise = nextEvent(socket, "room:state");
   const credentialsPromise = reconnectToken ? undefined : nextEvent(socket, "room:credentials");
   socket.emit("room:join", {
-    protocolVersion: 1,
+    protocolVersion: PROTOCOL_VERSION,
     roomCode,
     displayName: "Guest",
     preferredElement: "ice",
@@ -128,8 +129,8 @@ async function startMatch(host: Awaited<ReturnType<typeof createRoom>>, address:
   const roomId = host.state.roomId;
   const guest = await joinRoom(address, host.state.roomCode);
   const started = nextEvent(host.socket, "match:started");
-  host.socket.emit("room:ready", { protocolVersion: 1, roomId, ready: true });
-  guest.socket.emit("room:ready", { protocolVersion: 1, roomId, ready: true });
+  host.socket.emit("room:ready", { protocolVersion: PROTOCOL_VERSION, roomId, ready: true });
+  guest.socket.emit("room:ready", { protocolVersion: PROTOCOL_VERSION, roomId, ready: true });
   await started;
   await waitForSnapshot(host.socket, (snapshot) => snapshot.phase === "playing");
 }
@@ -142,7 +143,7 @@ function inputFor(
   connectionEpoch = 0
 ) {
   return {
-    protocolVersion: 1 as const,
+    protocolVersion: PROTOCOL_VERSION as const,
     roomId,
     playerId,
     connectionEpoch,
@@ -185,7 +186,7 @@ describe("Socket.IO network boundaries", () => {
     expect(await unknown).toMatchObject({ code: "UNKNOWN_EVENT" });
 
     const malformed = nextEvent(host.socket, "protocol:error");
-    host.socket.emit("player:input", { protocolVersion: 1 } as never);
+    host.socket.emit("player:input", { protocolVersion: PROTOCOL_VERSION } as never);
     expect(await malformed).toMatchObject({ code: "INVALID_PAYLOAD" });
 
     const oversized = nextEvent(host.socket, "protocol:error");
@@ -238,7 +239,7 @@ describe("Socket.IO network boundaries", () => {
     host.socket.emit("player:input", inputFor(roomId, playerId, 1, 0));
     host.socket.emit("player:input", inputFor(roomId, playerId, 3, 0));
     const ordered = nextEvent(host.socket, "sync:pong");
-    host.socket.emit("sync:ping", { protocolVersion: 1, clientTime: 2 });
+    host.socket.emit("sync:ping", { protocolVersion: PROTOCOL_VERSION, clientTime: 2 });
     await ordered;
     clock!.advance(275);
     const gap = nextEvent(host.socket, "protocol:error");
@@ -253,7 +254,7 @@ describe("Socket.IO network boundaries", () => {
     const reconnect = await connect(address);
     const error = nextEvent(reconnect, "protocol:error");
     reconnect.emit("room:join", {
-      protocolVersion: 1,
+      protocolVersion: PROTOCOL_VERSION,
       roomCode: host.state.roomCode,
       displayName: "Host",
       preferredElement: "fire",
@@ -263,7 +264,7 @@ describe("Socket.IO network boundaries", () => {
 
     const notMember = nextEvent(reconnect, "protocol:error");
     reconnect.emit("pause:request", {
-      protocolVersion: 1,
+      protocolVersion: PROTOCOL_VERSION,
       roomId: host.state.roomId
     });
     expect(await notMember).toMatchObject({ code: "NOT_ROOM_MEMBER" });
@@ -277,7 +278,7 @@ describe("Socket.IO network boundaries", () => {
     const third = await connect(address);
     const roomLimit = nextEvent(third, "protocol:error");
     third.emit("room:create", {
-      protocolVersion: 1,
+      protocolVersion: PROTOCOL_VERSION,
       displayName: "Over limit",
       preferredElement: "fire"
     });
@@ -286,10 +287,10 @@ describe("Socket.IO network boundaries", () => {
     for (const room of [first, second]) {
       const left = nextEvent(room.socket, "sync:pong");
       room.socket.emit("room:leave", {
-        protocolVersion: 1,
+        protocolVersion: PROTOCOL_VERSION,
         roomId: room.state.roomId
       });
-      room.socket.emit("sync:ping", { protocolVersion: 1, clientTime: 1 });
+      room.socket.emit("sync:ping", { protocolVersion: PROTOCOL_VERSION, clientTime: 1 });
       expect(await left).toMatchObject({ clientTime: 1 });
     }
     clock!.advance(60_000);
@@ -319,7 +320,7 @@ describe("Socket.IO network boundaries", () => {
     const malformed = await connect(address);
     const finalError = nextEvent(malformed, "protocol:error");
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      malformed.emit("room:create", { protocolVersion: 1 } as never);
+      malformed.emit("room:create", { protocolVersion: PROTOCOL_VERSION } as never);
     }
     expect(await finalError).toMatchObject({ code: "INVALID_PAYLOAD" });
     await new Promise((resolve) => setTimeout(resolve, 50));

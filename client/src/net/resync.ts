@@ -1,4 +1,8 @@
-import type { GameFullState, SyncResyncRequest } from "@forest-ice-fire/shared";
+import {
+  PROTOCOL_VERSION,
+  type GameFullState,
+  type SyncResyncRequest
+} from "@forest-ice-fire/shared";
 
 export class ResyncController {
   private lastReason: SyncResyncRequest["reason"] | null = null;
@@ -10,7 +14,7 @@ export class ResyncController {
 
   request(reason: SyncResyncRequest["reason"]): void {
     this.lastReason = reason;
-    this.send({ protocolVersion: 1, roomId: "", reason });
+    this.send({ protocolVersion: PROTOCOL_VERSION, roomId: "", reason });
   }
 
   applyFullState(_fullState: GameFullState): void {
