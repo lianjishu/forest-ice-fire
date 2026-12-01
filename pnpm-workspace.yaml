@@ -1,0 +1,10 @@
+packages:
+  - client
+  - server
+  - shared
+  - tests
+
+onlyBuiltDependencies:
+  - esbuild
+allowBuilds:
+  esbuild: true
