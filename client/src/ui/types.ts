@@ -1,0 +1,16 @@
+import type { Element } from "@forest-ice-fire/shared";
+
+export interface UiCommands {
+  createRoom(displayName: string, element: Element): void;
+  joinRoom(roomCode: string, displayName: string, element: Element): void;
+  selectElement(element: Element): void;
+  setReady(ready: boolean): void;
+  leaveRoom(): void;
+  togglePause(): void;
+  restart(): void;
+}
+
+export interface UiView {
+  update(state: import("../app/store").AppState): void;
+  dispose(): void;
+}
