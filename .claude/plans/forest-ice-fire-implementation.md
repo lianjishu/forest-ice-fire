@@ -250,7 +250,7 @@ completed → countdown（双方确认重开）
 
 ## 实施进度
 
-更新日期：2026-12-01。
+更新日期：2026-12-02。
 
 | 阶段 | 状态 | 当前结果 |
 |---|---|---|
@@ -259,7 +259,8 @@ completed → countdown（双方确认重开）
 | 2 共享协议、关卡与物理内核 | 完成 | Zod 严格事件载荷、序号追踪、三关启动校验和稳定 hash、固定点数/扫掠 AABB/单向平台/角色控制器已实现；共享包根导出已接通。 |
 | 3 服务端权威垂直切片 | 完成 | Fastify/Socket.IO、双人房间、60 Hz 权威模拟、20 Hz 快照、输入序号与乱序缓冲、限流、断线暂停/token 重连、死亡统计和 owner 生命周期清理已实现；真实 Socket.IO 边界与双客户端集成测试通过。 |
 | 4 客户端联机与预测垂直切片 | 实施完成，验收通过 | 桌面浏览器 A 单页控制台 / A2 顶部双人栏、typed 连接、会话恢复、预测校正、远程插值与双人 Playwright smoke 已实现；时钟锚定、同 epoch resync 序号保持和暂停时钟冻结已修复并补回归测试。最终 `build/typecheck/lint/test/format:check` 通过（29 个测试文件、140 项测试），Chromium/Firefox E2E 各 3 项通过。 |
-| 5–9 | 未开始 | 在阶段 4 验收后继续。 |
+| 5 完整玩法、三关与表现层 | 进行中：第一、二里程碑完成 | 权威玩法闭环（出口宝石门禁、三关推进与累计统计、客户端换关处理）与可达性/共享镜头/HUD 可访问性/双人重开确认（协议 v2）已实现并通过质量门禁，详见“阶段 5 实施进展”；三关真实全流程 e2e 与正式资产尚未开始。 |
+| 6–9 | 未开始 | 在阶段 5 验收后继续。 |
 
 ### 阶段 4 启动前历史基线（2026-12-01，非阶段 4 实施结果）
 
@@ -563,6 +564,8 @@ pnpm test:e2e
 
 ### 阶段 5：完整玩法、三关与表现层
 
+状态：**进行中——第一、二里程碑完成（2026-12-02）**。实测数据与验收记录见下方“阶段 5 实施进展”。
+
 - 服务端实现危险、宝石、检查点、死亡复活、出口、暂停、换关、结算和重开。
 - 制作三关灰盒，用实测 Reach 验证关键路径和软锁。
 - 双人试玩灰盒后加入原创角色/场景几何资产、动画、粒子、音效和震动。
@@ -573,6 +576,49 @@ pnpm test:e2e
 关键文件：`server/src/game/rules/`、`shared/src/levels/`、`client/src/view/`、`client/src/assets/`、`tests/integration/levels.test.ts`、`tests/e2e/full-run.spec.ts`。
 
 退出：两人从第一关到结算无需改代码或后台干预；三关均无不可达宝石、出口或危险检查点；1280×720、1920×1080 无关键遮挡。
+
+### 阶段 5 实施进展（截至 2026-12-02）
+
+状态：**进行中——第一、二里程碑完成，未提交**。实现按里程碑计划（`.claude/plans/forest-ice-fire-phase-5-milestone-1.md`、`forest-ice-fire-phase-5-milestone-2.md`）以 background subagent 分派，主线程整合并运行质量门禁。
+
+第一里程碑（权威玩法闭环）：
+
+- 出口资格改为存活、位于本人出口且本人宝石收齐（`hasAllElementGems` + `AuthoritativeWorld.updateExitHolds()`）。
+- 三关严格推进 `forest-01 → ice-cave-01 → fire-01 → completed`；换关 `levelAttemptId` 变化、`runId` 不变、输入序号重置、180 tick 倒计时；累计用时/宝石/死亡不重复累计。
+- 客户端新增 `level-cleared` 页面状态，过渡期停止输入发送，按 `levelAttemptId` 变化重置镜头、预测和缓冲。
+
+第二里程碑（四个并行域，2026-12-02 完成）：
+
+- A 可达性：`shared/src/simulation/jump-metrics.ts` 用真实 `stepCharacter` 派生指标，`validation.ts` 移除硬编码 170/112。实测 apex 93.125 px、水平 reach 132.046875 px、滞空 35 tick。据此修复三处真实不可达平台：forest-step-1 y→568、forest-step-4 x→1264、fire-step-1 y→568（`shared/src/levels/data.ts`）。
+- B 共享镜头：`client/src/view/shared-camera.ts` 纯逻辑（双人中点、盒式死区、`1 - exp(-rate·dt)` 平滑、动态缩放、边界 clamp、reduced-motion、reset）+ `separation-indicator-renderer.ts`（`setScrollFactor(0)`，形状/文字非颜色线索）+ `gameplay-scene.ts` 适配；22 项单测通过。
+- C HUD/可访问性：`hud-stats.ts`/`result-stats.ts` 按玩家 element 精确过滤宝石；`contrast.ts` WCAG 相对亮度，38 项对比度测试全部 ≥4.5:1；pause/result `role="dialog"` 焦点陷阱与恢复；`tests/e2e/desktop-ui.spec.ts` 覆盖双分辨率；域内 60 项单测通过。
+- D 双人重开确认：协议升级 **v2**，`RoomState.restartConfirmedPlayerIds`（唯一、≤2）；playing/paused 双人确认重开本关，completed 双人确认开新 run（新 `runId`、清累计统计），aborted 拒绝；断线清除该成员确认并广播；客户端只读投影、不乐观修改；33 项相关测试通过。
+
+验收中定位并修复的问题：
+
+- E2E 镜头断言误用 `game.scene.get("gameplay")`（非 Phaser API），Chromium/Firefox 首轮各失败 1 项；改为 `SceneManager.getScene("gameplay")`（经 Phaser docs MCP 核验）并以 `expect.poll` 等待场景就绪，复跑通过。修复后对 `client/src` 与 `tests/` 的全部 Phaser API 调用做只读审计（对照已安装 Phaser 4.2.1 类型与官方文档），未发现其他不存在或 Phaser 3 专用 API；`\.scene\.get\(` 在源码中零命中。
+
+最终验证（2026-12-02）：
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm build` | 通过；Vite 主包 1562.58 kB（gzip 414.24 kB），仍有非阻塞 chunk >500 kB 提示 |
+| `pnpm typecheck` | 通过（shared/client/server 全部） |
+| `pnpm lint` | 通过 |
+| `pnpm format:check` | 通过 |
+| `pnpm test` | 通过：35 个测试文件、281/281 项 |
+| `pnpm test:e2e` | 通过：Chromium 5/5、Firefox 5/5，共 10/10（multiplayer 2、desktop-ui 2、smoke 1 每浏览器） |
+| `git diff --check` | 通过（仅 LF/CRLF 提示，无空白错误） |
+
+浏览器环境：Playwright 1.65.1；Chromium 159.0.8154.6；Firefox 159.0。desktop-ui 用例在 1280×720 与 1920×1080 双视口对主客两页断言 HUD、玩家行、宝石/死亡计数与 `.stage-wrap` 包围盒无关键遮挡；结算 dialog 在 1280×720 验证。仅桌面设备 profile，无移动/触控模拟。失败产物已清空，`tests/test-results/.last-run.json` 为 passed，HTML 报告在 `tests/playwright-report/index.html`。
+
+已知非阻塞与后续（阶段 5 仍进行中）：
+
+- `tests/e2e/full-run.spec.ts` 真实三关双人全流程尚未实现（现有联机集成测试用确定性关卡 fixture 绕过平台跳跃）；阶段 5 退出条件“两人从第一关到结算”的浏览器验收待此补齐。
+- 原创几何资产、动画、粒子、本地合成音效、轻震屏在灰盒试玩通过后加入。
+- Vite chunk 代码拆分留待后续。
+
+本阶段未提交、未推送；根目录既有文档迁移删除保持原状。
 
 ### 阶段 6：同步、安全与稳定性加固
 

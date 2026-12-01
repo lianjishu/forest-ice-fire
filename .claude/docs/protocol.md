@@ -3,7 +3,7 @@
 ## 传输与版本
 
 - Socket.IO 仅使用 WebSocket；HTTP 只提供健康检查和静态资源。
-- 每个事件载荷必须包含 `protocolVersion: 1`。
+- 每个事件载荷必须包含 `protocolVersion: 2`。
 - 客户端事件名由 `shared/src/protocol/client-events.ts` 的 allowlist 派生；服务端使用严格 Zod schema 校验，未知字段和非法值一律拒绝。
 - 单 Socket.IO 载荷上限 16 KiB；单条输入目标小于 2 KiB；房间请求目标小于 512 B。
 
@@ -18,7 +18,7 @@
 | C→S  | `room:ready`                                                | 设置准备状态                                  |
 | C→S  | `player:input`                                              | 输入意图、连接 epoch、输入序号和跳跃按下沿 ID |
 | C→S  | `pause:request`                                             | 请求暂停或恢复                                |
-| C→S  | `match:restart-request`                                     | 请求或撤销重开当前关                          |
+| C→S  | `match:restart-request`                                     | `confirm: true` 确认或 `false` 撤销当前关/整局重开 |
 | C→S  | `sync:ping` / `sync:resync-request`                         | RTT 采样和全量重同步                          |
 | S→C  | `protocol:hello` / `protocol:error`                         | 版本握手和协议错误                            |
 | S→C  | `room:state` / `room:credentials` / `room:reconnected`               | 房间投影、初始重连凭证和重连结果                    |
@@ -29,6 +29,14 @@
 | S→C  | `match:paused` / `match:resumed`                            | 暂停和恢复                                    |
 | S→C  | `match:level-cleared` / `match:completed` / `match:aborted` | 比赛流程结果                                  |
 | S→C  | `sync:pong`                                                 | 心跳响应                                      |
+
+## 重开确认
+
+- `room:state.restartConfirmedPlayerIds` 是服务端权威投影，最多两个严格唯一的玩家 ID，按 `players` 成员顺序排列；旧 revision 不得覆盖新状态。
+- 仅已连接成员可在 `playing`、`paused` 或 `completed` 阶段发送 `match:restart-request`。首次有效确认和有效取消均广播新的 `room:state`；重复确认或取消未确认成员是幂等空操作。
+- 两名不同成员确认后，`playing`/`paused` 重开当前关：保留本关已用时间和死亡，不累计放弃 attempt 的宝石，清空确认并重置输入序号。
+- `completed` 首次确认保留原结算，第二次确认开始新 run：生成新 `runId`，清空累计用时/死亡/宝石，从 forest 开始，并生成新 `levelAttemptId`。
+- 成员断线时清除其确认并广播；`waiting`、`ready`、`countdown`、`level-cleared` 和 `aborted` 均拒绝重开。客户端只发送请求，不乐观修改确认集合或提前进入新 run。
 
 ## 序号作用域
 
