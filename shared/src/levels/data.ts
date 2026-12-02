@@ -14,7 +14,7 @@ export const FOREST_LEVEL: Level = LevelSchema.parse({
     { id: "forest-ground", x: 0, y: 656, width: 2560, height: 64, material: "ground" },
     { id: "forest-step-1", x: 480, y: 568, width: 192, height: 32, material: "wood" },
     { id: "forest-step-2", x: 736, y: 480, width: 160, height: 32, oneWay: true, material: "wood" },
-    { id: "forest-step-3", x: 976, y: 560, width: 160, height: 32, material: "stone" },
+    { id: "forest-step-3", x: 976, y: 560, width: 200, height: 32, material: "stone" },
     { id: "forest-step-4", x: 1264, y: 512, width: 192, height: 32, material: "stone" },
     {
       id: "forest-step-5",
@@ -79,7 +79,7 @@ export const ICE_CAVE_LEVEL: Level = LevelSchema.parse({
     { id: "ice-step-4", x: 1056, y: 384, width: 192, height: 32, material: "ice" },
     { id: "ice-step-5", x: 1280, y: 448, width: 160, height: 32, material: "stone" },
     { id: "ice-step-6", x: 1536, y: 512, width: 192, height: 32, oneWay: true, material: "ice" },
-    { id: "ice-step-7", x: 1792, y: 448, width: 160, height: 32, material: "stone" },
+    { id: "ice-step-7", x: 1792, y: 448, width: 168, height: 32, material: "stone" },
     { id: "ice-step-8", x: 2048, y: 384, width: 192, height: 32, material: "ice" },
     { id: "ice-step-9", x: 2304, y: 448, width: 160, height: 32, oneWay: true, material: "ice" },
     { id: "ice-step-10", x: 2528, y: 512, width: 192, height: 32, material: "stone" }
