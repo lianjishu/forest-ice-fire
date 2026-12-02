@@ -614,11 +614,38 @@ pnpm test:e2e
 
 已知非阻塞与后续（阶段 5 仍进行中）：
 
-- `tests/e2e/full-run.spec.ts` 真实三关双人全流程尚未实现（现有联机集成测试用确定性关卡 fixture 绕过平台跳跃）；阶段 5 退出条件“两人从第一关到结算”的浏览器验收待此补齐。
+- `tests/e2e/full-run.spec.ts` 真实三关双人全流程已实现（两个独立 browser context、真实键盘输入、逐关断言 `levelAttemptId` 新鲜且 `runId` 恒定、结算页双人统计），路线数据已用真实 shared 模拟离线验证 6/6 通过；当前阻塞于一个服务端输入序号 bug（换关时 `startLevel()` 把 `inputSeq` 追踪器重置为 0，而客户端仅在 `connectionEpoch` 变化时归零，导致换关后输入被当作乱序缓冲、玩家无法移动）。修复方案与完整交接见 `.claude/docs/session-handoff-2026-12-02-phase-5-full-run.md`。
 - 原创几何资产、动画、粒子、本地合成音效、轻震屏在灰盒试玩通过后加入。
-- Vite chunk 代码拆分留待后续。
+- Vite chunk 代码拆分方案已实测可行（index chunk −96%），待 E2E 跑完后并入 `client/vite.config.ts`。
 
 本阶段未提交、未推送；根目录既有文档迁移删除保持原状。
+
+#### 阶段 5 续：服务端输入序号修复与三关 E2E 路线标定（2026-12-02）
+
+上一条记录的「阻塞于服务端输入序号 bug」已修复。该缺陷有三处同源问题，全部在服务端，客户端序号语义（`connectionEpoch` 内单调递增）未改：
+
+- `Room.startLevel()` 曾把 `inputSeq` 追踪器重置为 0，换关后服务端等待一个永不到来的序号，此后所有输入被判乱序而永久缓冲，玩家按任何键都不动；
+- `Room.acceptInput()` 的阶段检查在序号记账之前，过渡期被拒的输入不记账但客户端计数照常前进，产生同样的错位；
+- `InputSequenceTracker` 的三处缺口恢复用 `reset(sequence - 1)`，比客户端永远少一，无法自愈。
+
+另修：世界重建时玩家 `ackInputSeq` 归零，与客户端 epoch 内不归零的语义冲突，导致预测历史裁剪误判。已让 ack 延续客户端已确认的序号。
+
+验证（2026-12-02）：
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm build` | 通过 |
+| `pnpm typecheck` | 通过 |
+| `pnpm lint` | 通过 |
+| `pnpm format:check` | 通过 |
+| `pnpm test` | 通过：36 个测试文件、283/283 项 |
+| `pnpm test:e2e` | **未全绿**：`full-run` 三关真实键盘用例抖动性失败（连续三次运行失败点各不相同），其余用例通过 |
+
+`full-run` 的失败与游戏逻辑无关：自动化脚本按精确坐标走位，而路线落点余量不足（部分跳跃落点在平台边缘甚至平台外），且浏览器比离线模型多一段「按键释放后服务端继续移动」的网络往返滑行。手动双开两个标签页的联机玩法已实测正常。新增 `tests/verify-routes.test.ts` 作为离线路线验证器（真实 shared 模拟，毫秒级、可复现），用于重新标定路线。
+
+完整交接见 `.claude/docs/session-handoff-2026-12-02-input-sequence-fix.md`；联机测试方法见 `.claude/docs/how-to-test-multiplayer.md`。
+
+路线标定注意：路线参数互相耦合（改一处 walk 会连锁改变后续所有跳跃落点），**必须整体求解并迭代到收敛**，逐点贪心会互相破坏——详见交接文档 4.5 节。
 
 ### 阶段 6：同步、安全与稳定性加固
 
