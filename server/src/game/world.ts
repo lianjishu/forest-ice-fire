@@ -27,6 +27,8 @@ export interface WorldPlayerOptions {
   playerId: string;
   element: Element;
   position: { x: number; y: number };
+  /** Last input sequence the client has been acknowledged for; continues across level attempts. */
+  ackInputSeq?: number;
 }
 
 const COUNTDOWN_TICKS = 180;
@@ -188,7 +190,9 @@ export class AuthoritativeWorld {
       latestInput: null,
       latestJumpPressId: 0,
       consumedJumpPressId: 0,
-      ackInputSeq: 0,
+      // 客户端 inputSeq 在 connectionEpoch 内单调递增，换关不归零：
+      // ack 必须延续客户端已确认的序号，否则预测历史裁剪会错配。
+      ackInputSeq: player.ackInputSeq ?? 0,
       facing: 1,
       alive: true,
       deaths: 0,
@@ -339,7 +343,8 @@ export class AuthoritativeWorld {
       latestInput: null,
       latestJumpPressId: 0,
       consumedJumpPressId: 0,
-      ackInputSeq: 0,
+      // 重开当前关同样不归零 inputSeq：客户端在 connectionEpoch 内单调递增。
+      ackInputSeq: player.ackInputSeq,
       facing: 1,
       alive: true,
       deaths: 0,

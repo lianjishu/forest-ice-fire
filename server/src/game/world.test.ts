@@ -456,7 +456,9 @@ describe("AuthoritativeWorld", () => {
       lastEventSeq
     });
     expect(world.elapsedTicks).toBe(0);
-    expect(world.snapshot.players[0]).toMatchObject({ x: 10, y: 70, deaths: 0, ackInputSeq: 0 });
+    // inputSeq 在 connectionEpoch 内单调递增：重开当前关不归零 ack，
+    // 否则客户端按 ack 裁剪预测历史时会错配。
+    expect(world.snapshot.players[0]).toMatchObject({ x: 10, y: 70, deaths: 0, ackInputSeq: 4 });
     expect(GameSnapshotSchema.parse(world.snapshot)).toEqual(world.snapshot);
     advance(world, 180);
     expect(world.phase).toBe("playing");

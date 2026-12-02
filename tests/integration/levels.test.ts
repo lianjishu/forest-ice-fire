@@ -84,16 +84,23 @@ function makeInput(room: Room, playerId: string, inputSeq: number): PlayerInput 
   };
 }
 
-function expectResetInput(room: Room): void {
+function expectInputStateCleared(room: Room, lastAppliedSequence: number): void {
   for (const member of room.orderedMembers) {
-    expect(member.sequence.lastAppliedSequence).toBe(0);
+    // inputSeq 在 connectionEpoch 内单调递增：换关只清空待处理缓冲，
+    // 不回退已应用序号，否则客户端后续输入会被判为乱序而永久缓冲。
+    expect(member.sequence.lastAppliedSequence).toBe(lastAppliedSequence);
     expect(member.sequence.bufferedCount).toBe(0);
     expect(member.pendingInputs.size).toBe(0);
     expect(member.latestInput).toBeNull();
   }
-  expect(room.world?.snapshot.players.map((player) => player.ackInputSeq)).toEqual([0, 0]);
+  // 新世界的 ack 延续客户端已确认的序号，不归零。
+  expect(room.world?.snapshot.players.map((player) => player.ackInputSeq)).toEqual([
+    lastAppliedSequence,
+    lastAppliedSequence
+  ]);
 }
 
+/** 换关后客户端序号继续递增，服务端必须按新序号继续接受输入。 */
 function expectInputAccepted(room: Room, hostSeq: number, guestSeq: number): void {
   room.acceptInput("host", makeInput(room, "host", hostSeq));
   room.acceptInput("guest", makeInput(room, "guest", guestSeq));
@@ -102,7 +109,6 @@ function expectInputAccepted(room: Room, hostSeq: number, guestSeq: number): voi
     guestSeq
   ]);
 }
-
 describe("level progression", () => {
   it("runs forest, ice, and fire in order with two-second transitions and aggregate stats", () => {
     const clock = new FakeClock();
@@ -138,7 +144,7 @@ describe("level progression", () => {
     const runId = host.runId;
     const forestAttemptId = host.world?.snapshot.levelAttemptId;
     expect(host.phase).toBe("countdown");
-    expectResetInput(host);
+    expectInputStateCleared(host, 0);
     expectInputAccepted(host, 1, 1);
     advanceTicks(host, clock, 180 + 60);
 
@@ -163,8 +169,8 @@ describe("level progression", () => {
     expect(host.levelIndex).toBe(1);
     const iceAttemptId = host.world?.snapshot.levelAttemptId;
     expect(iceAttemptId).not.toBe(forestAttemptId);
-    expectResetInput(host);
-    expectInputAccepted(host, 1, 1);
+    expectInputStateCleared(host, 1);
+    expectInputAccepted(host, 2, 2);
     let started = eventPayloads(events, "match:started");
     expect(started[1]).toMatchObject({
       runId,
@@ -195,8 +201,8 @@ describe("level progression", () => {
     expect(host.levelIndex).toBe(2);
     const fireAttemptId = host.world?.snapshot.levelAttemptId;
     expect(fireAttemptId).not.toBe(iceAttemptId);
-    expectResetInput(host);
-    expectInputAccepted(host, 1, 1);
+    expectInputStateCleared(host, 2);
+    expectInputAccepted(host, 3, 3);
     started = eventPayloads(events, "match:started");
     expect(started[2]).toMatchObject({
       runId,

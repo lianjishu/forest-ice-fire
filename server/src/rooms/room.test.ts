@@ -93,9 +93,9 @@ function makeInput(
   };
 }
 
-function makeRestartLevel(): Level {
+function makeRestartLevel(id = "forest-01"): Level {
   return {
-    id: "forest-01",
+    id,
     theme: "forest",
     version: 1,
     worldWidth: 400,
@@ -524,6 +524,42 @@ describe("Room", () => {
     expect(host.tick()).toBe(false);
     expect(host.members.size).toBe(0);
     expect(host.world).toBeNull();
+  });
+
+  it("keeps the input sequence continuous across a level change", () => {
+    // 回归：换关时服务端曾把 inputSeq 追踪器重置为 0，而客户端只在
+    // connectionEpoch 变化时归零，换关后服务端等待一个永远不来的序号，
+    // 之后所有输入被判为乱序而永久缓冲，玩家按任何键都不动。
+    const { host, clock } = setup([makeRestartLevel("forest-01"), makeRestartLevel("ice-cave-01")]);
+    startMatch(host);
+    advanceTicks(host, clock, 180);
+    expect(host.phase).toBe("playing");
+
+    // 第一关：双方走到出口通关，客户端序号 1、2。
+    host.acceptInput("host", makeInput(host, "host", 1, { axis: 1 }));
+    host.acceptInput("guest", makeInput(host, "guest", 1, { axis: 1 }));
+    for (let tick = 0; tick < 52; tick += 1) {
+      clock.advance(TICK_MS);
+      host.tick();
+      if (tick === 40) host.acceptInput("guest", makeInput(host, "guest", 2));
+    }
+    host.acceptInput("host", makeInput(host, "host", 2));
+    for (let tick = 0; tick < 100 && host.phase !== "level-cleared"; tick += 1) {
+      clock.advance(TICK_MS);
+      host.tick();
+    }
+    expect(host.phase).toBe("level-cleared");
+
+    // 过渡期结束后进入第二关，客户端序号继续递增到 3。
+    advanceTicks(host, clock, 120);
+    expect(host.phase).toBe("countdown");
+    expect(host.levelIndex).toBe(1);
+    host.acceptInput("host", makeInput(host, "host", 3, { axis: 1 }));
+    host.acceptInput("guest", makeInput(host, "guest", 3, { axis: 1 }));
+    expect(host.world?.snapshot.players.map((player) => player.ackInputSeq)).toEqual([3, 3]);
+    advanceTicks(host, clock, 190);
+    expect(host.phase).toBe("playing");
+    expect(host.world?.snapshot.players[0]?.vx).toBeCloseTo(220, 0);
   });
 
   it("retains deaths from abandoned attempts in the run total", () => {

@@ -34,14 +34,14 @@
 
 - `room:state.restartConfirmedPlayerIds` 是服务端权威投影，最多两个严格唯一的玩家 ID，按 `players` 成员顺序排列；旧 revision 不得覆盖新状态。
 - 仅已连接成员可在 `playing`、`paused` 或 `completed` 阶段发送 `match:restart-request`。首次有效确认和有效取消均广播新的 `room:state`；重复确认或取消未确认成员是幂等空操作。
-- 两名不同成员确认后，`playing`/`paused` 重开当前关：保留本关已用时间和死亡，不累计放弃 attempt 的宝石，清空确认并重置输入序号。
+- 两名不同成员确认后，`playing`/`paused` 重开当前关：保留本关已用时间和死亡，不累计放弃 attempt 的宝石，清空确认与待处理输入；`inputSeq` 不重置（仅 `connectionEpoch` 变化时归零）。
 - `completed` 首次确认保留原结算，第二次确认开始新 run：生成新 `runId`，清空累计用时/死亡/宝石，从 forest 开始，并生成新 `levelAttemptId`。
 - 成员断线时清除其确认并广播；`waiting`、`ready`、`countdown`、`level-cleared` 和 `aborted` 均拒绝重开。客户端只发送请求，不乐观修改确认集合或提前进入新 run。
 
 ## 序号作用域
 
-- `inputSeq`：`(roomId, playerId, connectionEpoch)` 内单调递增。
-- `connectionEpoch`：每次新连接递增；重连后从 0 重新开始。
+- `inputSeq`：`(roomId, playerId, connectionEpoch)` 内单调递增。**换关与重开当前关都不重置**：服务端只清空待处理缓冲，保留已应用序号，否则客户端后续输入会被判为乱序而永久缓冲。
+- `connectionEpoch`：每次新连接递增；重连后从 0 重新开始（此时客户端与服务端同时归零）。
 - `runId`：新对局或整局重开时变化。
 - `levelAttemptId`：进入或重开当前关时变化。
 - `serverTick`：房间对局内单调递增。
@@ -50,11 +50,12 @@
 
 服务端收到输入时：
 
-1. `seq === lastApplied + 1`：接受并执行。
-2. `seq <= lastApplied`：只确认，不重复执行。
-3. `seq > lastApplied + 1`：最多等待 8 帧。
-4. 缺口超过 250 ms：要求 full-state 并重置预测。
-5. epoch 不符：拒绝。
+1. 先按 `inputSeq` 记账，再决定是否应用到世界：结算与过渡期同样要推进序号，否则客户端计数会与服务端错位。
+2. `seq === lastApplied + 1`：接受并执行。
+3. `seq <= lastApplied`：只确认，不重复执行。
+4. `seq > lastApplied + 1`：最多等待 8 帧。
+5. 缺口超过 250 ms：以收到的序号重新对齐，客户端下一帧即可恢复连续。
+6. epoch 不符：拒绝。
 
 ## 快照与恢复
 

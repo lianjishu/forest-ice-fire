@@ -307,7 +307,8 @@ export class Room {
         return {
           playerId: member.playerId,
           element: member.element,
-          position: { x: spawn.x, y: spawn.y }
+          position: { x: spawn.x, y: spawn.y },
+          ackInputSeq: member.sequence.lastAppliedSequence
         };
       })
     );
@@ -320,7 +321,9 @@ export class Room {
     this.recoveryRequiresResume = false;
     this.restartRequests.clear();
     for (const member of this.orderedMembers) {
-      member.sequence.reset(0);
+      // inputSeq 在 connectionEpoch 内单调递增，换关不改变 epoch，
+      // 因此只丢弃待处理缓冲，不回退已应用序号。
+      member.sequence.reset(member.sequence.lastAppliedSequence);
       member.pendingInputs.clear();
       member.latestInput = null;
     }
@@ -344,13 +347,18 @@ export class Room {
     if (input.playerId !== playerId || input.connectionEpoch !== member.connectionEpoch) {
       throw new RoomError("STALE_EPOCH", "Stale connection epoch", true);
     }
-    if (!this.world || !["playing", "paused", "countdown"].includes(this.phase)) {
-      throw new RoomError("INVALID_STATE", "Inputs are not accepted in this phase", true);
-    }
+    // 必须先记账再决定是否应用：inputSeq 在 connectionEpoch 内单调递增，
+    // 服务端要为收到的每一帧推进追踪器，否则客户端计数与服务端错位，
+    // 后续输入会被判定为乱序而永久缓冲（换关与过渡期尤其明显）。
     const result = member.sequence.accept(input.inputSeq, this.clock.now());
     if (result.disposition === "gap") {
       member.pendingInputs.clear();
       throw new RoomError("INPUT_SEQUENCE_GAP", "Input sequence gap", true);
+    }
+    if (!this.world || !["playing", "paused", "countdown"].includes(this.phase)) {
+      // 结算与过渡期不再驱动世界，但序号已记账，必须与客户端保持连续。
+      if (this.phase === "level-cleared" || this.phase === "completed") return;
+      throw new RoomError("INVALID_STATE", "Inputs are not accepted in this phase", true);
     }
     if (result.disposition === "buffered" || result.readySequences.length > 0) {
       member.pendingInputs.set(input.inputSeq, input);
