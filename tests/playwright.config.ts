@@ -1,5 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// Ports stay on the project defaults unless overridden, e.g. when the OS reserves the
+// default range (Windows dynamic-port exclusions) and binding 3000 fails with EACCES.
+const serverPort = process.env.FIF_SERVER_PORT ?? "3000";
+const clientPort = process.env.FIF_CLIENT_PORT ?? "5173";
+const serverUrl = `http://127.0.0.1:${serverPort}`;
+const clientUrl = `http://127.0.0.1:${clientPort}`;
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
@@ -7,8 +14,10 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
-    baseURL: "http://127.0.0.1:5173",
-    trace: "retain-on-failure",
+    baseURL: clientUrl,
+    // Trace screenshots force GPU ReadPixels on the page under test and cause 100-180 ms
+    // main-thread stalls that desynchronise keyboard timing; DOM snapshots are enough.
+    trace: { mode: "retain-on-failure", screenshots: false, snapshots: true, sources: false },
     screenshot: "only-on-failure"
   },
   projects: [
@@ -19,13 +28,18 @@ export default defineConfig({
     {
       command:
         "pnpm --filter @forest-ice-fire/shared build && pnpm --filter @forest-ice-fire/server dev",
-      url: "http://127.0.0.1:3000/healthz",
+      url: `${serverUrl}/healthz`,
+      env: { PORT: serverPort },
       reuseExistingServer: !process.env.CI,
       timeout: 30_000
     },
     {
-      command: "pnpm --filter @forest-ice-fire/client dev",
-      url: "http://127.0.0.1:5173",
+      // --bypass-lock: a stale vite from a previous session may hold the project-level vite
+      // command lock and refuse a second dev server for this project. `pnpm exec vite`
+      // forwards the flags verbatim (a `dev -- ...` form would pass a literal `--` to vite).
+      command: `pnpm --filter @forest-ice-fire/client exec vite --port ${clientPort} --bypass-lock`,
+      url: clientUrl,
+      env: { VITE_SERVER_URL: serverUrl },
       reuseExistingServer: !process.env.CI,
       timeout: 30_000
     }

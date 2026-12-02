@@ -1,4 +1,7 @@
 import { createGameServer } from "./app.js";
+import { loadRepoEnv } from "./env.js";
+
+loadRepoEnv();
 
 const server = createGameServer();
 
