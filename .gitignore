@@ -50,7 +50,9 @@ test-results/
 .claude/cache/
 .claude/logs/
 .claude/projects/
+.claude/deepseek_websearch/
 .stepcode/
+.tmp/
 
 # IDE and OS files
 .idea/

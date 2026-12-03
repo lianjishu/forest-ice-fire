@@ -9,8 +9,8 @@ Use this structure for the Forest Ice and Fire game:
 - `shared/`: Versioned level data, Socket.IO message types, protocol constants, and validation schemas used by both sides.
 - `tests/`: Client and server tests, including two-player integration scenarios.
 - `deploy/`: Nginx configuration and deployment examples.
-- `docs/`: Architecture notes, protocol documentation, and operating instructions.
-- `skills/`: Project-local development skill guides and indexes.
+- `.claude/docs/`: Architecture notes, protocol documentation, and operating instructions.
+- `.claude/skills/`: Project-local development skill guides and indexes.
 
 Keep gameplay rules on the server. The client should render state and send player input rather than determine match outcomes.
 
@@ -39,6 +39,8 @@ pnpm -F @forest-ice-fire/server dev
 
 Validate deployment configuration with `nginx -t`. Document any additional commands in the relevant package README.
 
+Use pnpm for all dependency management. Commit only `pnpm-lock.yaml`; do not add `package-lock.json` or `yarn.lock`. CI must use `pnpm install --frozen-lockfile`, and `client`/`server` must consume `shared` through `workspace:*`. The test runner has not been selected yet; do not assume Vitest or Jest. Once selected, document package-specific and single-test commands in the relevant package README.
+
 ## Coding Style & Naming Conventions
 
 Use two-space indentation, semicolons, ES modules, `camelCase`, and TypeScript types in both client and server code. Keep shared protocol types in `shared/` and avoid duplicating message shapes.
@@ -57,7 +59,7 @@ Name frontend and server tests `*.test.ts`. Cover room joining, two-player start
 
 ## Commit & Pull Request Guidelines
 
-The repository is not currently initialized as a Git repository. If it is initialized later, use Conventional Commits such as `feat: add two-player room flow`. Pull requests should describe behavior changes, list tests run, explain protocol or deployment impact, and include screenshots for UI changes.
+This repository uses Git. Inspect `git status` and `git diff` before changing files, and preserve unrelated user changes. Follow the commit conventions defined in [docs/commit-conventions.md](docs/commit-conventions.md). Pull requests should describe behavior changes, list tests run, explain protocol or deployment impact, and include screenshots for UI changes.
 
 ## Security & Configuration
 

@@ -13,7 +13,7 @@ Skills speak in actions ("dispatch a subagent", "create a todo", "read a file").
 | Find files by name | `search` with `glob` |
 | Fetch a URL | `web_fetch` |
 | Search the web | `web_search` |
-| Invoke a skill | `read_file` on `skills/<name>/SKILL.md` or native skill tool |
+| Invoke a skill | `read_file` on `.claude/skills/<name>/SKILL.md` or native skill tool |
 | Dispatch a subagent (`Subagent (general-purpose):` template) | `subagent_spawn` with prompt filling |
 | Task tracking ("create a todo", "mark complete") | `write_todos` or `bash` task file |
 | Ask the user a question | `request_user_input` |

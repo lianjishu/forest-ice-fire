@@ -15,7 +15,7 @@
 - 服务端部署：ECS 云服务器
 - 包管理：pnpm + pnpm Workspaces
 
-服务端从原项目约定中的 Python 调整为 Node.js，仓库中的 `AGENTS.md` 已同步更新，避免项目规范与技术决策不一致。
+服务端从原项目约定中的 Python 调整为 Node.js，仓库中的 `.claude/AGENTS.md` 已同步更新，避免项目规范与技术决策不一致。
 
 ## 2. 推荐架构
 
@@ -42,6 +42,11 @@ Vite 构建产物   Node.js 游戏服务器
 
 ```text
 .
+├── .claude/                  # Agent 指南、项目文档与技能
+│   ├── AGENTS.md
+│   ├── CLAUDE.md
+│   ├── docs/                 # 架构和协议文档
+│   └── skills/               # 项目开发技能
 ├── package.json              # 根 Workspace 脚本与依赖声明
 ├── pnpm-workspace.yaml       # Workspace 包路径
 ├── pnpm-lock.yaml            # 统一依赖锁文件
@@ -49,8 +54,7 @@ Vite 构建产物   Node.js 游戏服务器
 ├── server/                   # Node.js + TypeScript 游戏服务器
 ├── shared/                   # 消息类型、协议常量、校验逻辑
 ├── tests/                    # 协议测试、双人联机测试
-├── deploy/                   # Nginx 配置
-└── docs/                     # 架构和协议文档
+└── deploy/                   # Nginx 配置
 ```
 
 ## 4. 服务端方案对比
@@ -156,7 +160,7 @@ pnpm -F @forest-ice-fire/server dev
 - 只提交 `pnpm-lock.yaml`，不再生成 `package-lock.json`、`yarn.lock`。
 - CI 使用 `pnpm install --frozen-lockfile`。
 - `shared` 通过 `workspace:*` 被客户端和服务端引用。
-- Phaser 官方脚手架可通过 `pnpm dlx @phaserjs/create-game@latest` 运行，也可以先生成项目再纳入 pnpm Workspaces。
+- 可选：在仓库根目录运行 `pnpm create @phaserjs/game@latest client` 初始化客户端，生成后再将 `client/` 纳入 pnpm Workspaces。
 
 ## 8. 后续实施事项
 
