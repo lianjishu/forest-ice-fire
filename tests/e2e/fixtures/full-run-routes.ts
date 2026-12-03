@@ -1,61 +1,83 @@
 /**
  * Keyboard-only waypoint routes for the three-level full run.
  *
- * Every jump takeoff window below was verified offline against the real authoritative
- * `stepCharacter` + `StaticColliderGrid` simulation (60 Hz, 1/256 px fixed point), including
- * side-block, one-way platform, coyote-time and landing-overhang behaviour. The e2e driver
- * triggers jumps from position conditions (never blind durations), so frame-rate drift only
- * shifts the takeoff by a few pixels, which these windows absorb.
+ * ## How these numbers were produced
  *
- * Coordinates are authoritative top-left body positions (body 22x30 px); `top` is the
- * platform surface a landing must rest on (body y === top - 30).
+ * They were **solved**, not hand-written. Every route was run end to end through the offline
+ * replica of the browser control loop (`tests/route-sim.ts`: the real authoritative world, the
+ * real client prediction, the real 30 Hz input sender, and a delayed transport) and adjusted
+ * until the whole route passed on every transport in `TRANSPORT_ENVELOPE`. `tests/verify-routes.test.ts`
+ * re-runs that verification as a strict assertion, so these numbers cannot silently rot.
+ *
+ * The route is *not* a list of independently chosen waypoints. Segment N's end position is
+ * segment N+1's start, so every walk target moves the next takeoff, which moves its landing,
+ * which moves the next walk. That coupling is why the routes are solved and verified as a
+ * whole (see section 4.5 of `.claude/docs/session-handoff-2026-12-02-input-sequence-fix.md`).
+ *
+ * ## Why the direction key is released in the air
+ *
+ * `stepCharacter` sets the horizontal velocity from the input on every tick, with no inertia
+ * and no friction, so the character stops dead the tick the server processes "no direction".
+ * Releasing the direction key while the character is still airborne therefore *pins* the
+ * landing at the release position. That is what makes the run reproducible: without it, the
+ * character keeps running until the release arrives and lands wherever the network latency
+ * happened to put it.
+ *
+ * ## The numbers
+ *
+ * Coordinates are authoritative top-left body positions (body 22x30 px); `top` is the platform
+ * surface a landing must rest on (body y === top - 30). Every jump lands at least 30 px from
+ * the nearer platform edge, and every gem is passed with at least 10 px of overlap.
  */
 
 export interface LandingZone {
   /** Platform id from shared level data, for failure messages. */
   platform: string;
-  /** Platform surface y. */
-  top: number;
   /** Platform horizontal span [minX, maxX). */
   minX: number;
   maxX: number;
+  /** Platform surface y. */
+  top: number;
 }
 
 export interface WalkSegment {
   kind: "walk";
+  /** Release the direction key once the predicted x reaches this value. */
   target: number;
   dir: 1 | -1;
-  /**
-   * Final stance before the level exit.
-   *
-   * The exit interaction rect is only 40 px wide, so the resting place has to land on it
-   * exactly. Releasing the direction key stops the client prediction at once while the server
-   * keeps applying the held direction until the release arrives, so the character slides past
-   * the release point by the network round-trip distance. The driver therefore closes the loop
-   * on the authoritative position for this segment only; waypoints stay on the open-loop
-   * prediction so the verified jump takeoff windows are not disturbed.
-   */
-  final?: boolean;
+  landing: LandingZone;
+  /** The gem this walk collects, if any. */
+  gemId?: string;
 }
 
 export interface JumpSegment {
   kind: "jump";
   /**
-   * Nominal takeoff x. The driver presses jump a few pixels before this value (see
-   * JUMP_PRESS_LEAD_PX in full-run-driver.ts) so the authoritative takeoff lands inside the
-   * verified window below despite press->takeoff latency.
+   * The x the character stands on before jumping.
+   *
+   * The takeoff is a *standing* one: the driver walks here, stops, and presses jump. The press
+   * therefore takes effect at this exact x no matter how long it took to arrive, which is what
+   * removed the run-off-the-ledge failures the running takeoff used to produce on the hops
+   * whose trigger sat only ~16 px inside the source platform.
    */
   trigger: number;
-  /** Verified feasible server takeoff window (inclusive), for diagnostics. */
-  takeoffMin: number;
-  takeoffMax: number;
+  /**
+   * Release the direction key once the predicted x reaches this value.
+   *
+   * This is a point above the target platform: releasing there pins the landing. It is aimed
+   * a fixed inset inside the platform's left edge, capped by how far the hop's flight arc can
+   * actually carry the body.
+   */
+  releaseX: number;
   dir: 1 | -1;
   landing: LandingZone;
+  /** The gem this jump collects, if any. */
+  gemId?: string;
 }
 
 export interface DropSegment {
   kind: "drop";
-  /** Release the direction key once predicted x reaches this value, then fall straight down. */
+  /** Release the direction key once the predicted x reaches this value, then fall straight down. */
   stopX: number;
   dir: 1 | -1;
   landing: LandingZone;
@@ -79,524 +101,248 @@ const FOREST_GROUND = zone("forest-ground", 0, 2560, 656);
 const ICE_GROUND = zone("ice-ground", 0, 2880, 656);
 const FIRE_GROUND = zone("fire-ground", 0, 3200, 656);
 
+/** Platforms, shared by both elements of a level. */
+const FOREST = {
+  step1: zone("forest-step-1", 480, 192, 568),
+  step2: zone("forest-step-2", 736, 160, 480),
+  step3: zone("forest-step-3", 976, 200, 560),
+  step4: zone("forest-step-4", 1264, 192, 512),
+  step5: zone("forest-step-5", 1536, 160, 448),
+  step6: zone("forest-step-6", 1792, 192, 512),
+  step7: zone("forest-step-7", 2096, 160, 560)
+} as const;
+
+const ICE = {
+  step1: zone("ice-step-1", 384, 160, 576),
+  step2: zone("ice-step-2", 608, 160, 512),
+  step3: zone("ice-step-3", 832, 160, 448),
+  step4: zone("ice-step-4", 1056, 192, 384),
+  step5: zone("ice-step-5", 1280, 160, 448),
+  step6: zone("ice-step-6", 1536, 192, 512),
+  step7: zone("ice-step-7", 1792, 168, 448),
+  step8: zone("ice-step-8", 2032, 192, 384),
+  step9: zone("ice-step-9", 2304, 160, 448),
+  step10: zone("ice-step-10", 2528, 192, 512)
+} as const;
+
+const FIRE = {
+  step1: zone("fire-step-1", 384, 160, 568),
+  step2: zone("fire-step-2", 608, 160, 480),
+  step3: zone("fire-step-3", 832, 192, 416),
+  step4: zone("fire-step-4", 1088, 160, 480),
+  step5: zone("fire-step-5", 1312, 192, 544),
+  step6: zone("fire-step-6", 1568, 160, 480),
+  step7: zone("fire-step-7", 1792, 192, 416),
+  step8: zone("fire-step-8", 2048, 160, 480),
+  step9: zone("fire-step-9", 2272, 192, 544),
+  step10: zone("fire-step-10", 2528, 160, 480),
+  step11: zone("fire-step-11", 2752, 192, 416)
+} as const;
+
+/** Shorthand constructors, so the route tables stay readable. */
+function walk(target: number, landing: LandingZone, dir: 1 | -1 = 1, gemId?: string): WalkSegment {
+  return gemId === undefined
+    ? { kind: "walk", target, dir, landing }
+    : { kind: "walk", target, dir, landing, gemId };
+}
+
+function jump(
+  trigger: number,
+  releaseX: number,
+  landing: LandingZone,
+  gemId?: string
+): JumpSegment {
+  return gemId === undefined
+    ? { kind: "jump", trigger, releaseX, dir: 1, landing }
+    : { kind: "jump", trigger, releaseX, dir: 1, landing, gemId };
+}
+
+function drop(stopX: number, landing: LandingZone): DropSegment {
+  return { kind: "drop", stopX, dir: 1, landing };
+}
+
+/**
+ * Forest: a teaching level with a low, wide staircase.
+ *
+ * Fire walks the staircase and drops past the lava; ice takes the same staircase and drops
+ * past the water. Both finish on their own exit.
+ */
+const FOREST_FIRE: RouteSegment[] = [
+  walk(333, FOREST_GROUND),
+  jump(422, 560.7, FOREST.step1),
+  walk(543, FOREST.step1, 1, "forest-fire-gem-1"),
+  walk(597, FOREST.step1),
+  jump(636, 775.38, FOREST.step2),
+  walk(798, FOREST.step2),
+  jump(860, 1050.73, FOREST.step3),
+  walk(1100, FOREST.step3),
+  jump(1140, 1294.05, FOREST.step4),
+  walk(1371, FOREST.step4, 1, "forest-fire-gem-2"),
+  walk(1381, FOREST.step4),
+  jump(1420, 1566.72, FOREST.step5),
+  walk(1575, FOREST.step5, -1, "forest-fire-gem-3"),
+  walk(1620, FOREST.step5),
+  jump(1660, 1847.07, FOREST.step6),
+  walk(1909, FOREST.step6),
+  jump(1948, 2131.4, FOREST.step7),
+  walk(2200, FOREST.step7),
+  drop(2312, FOREST_GROUND),
+  walk(2381, FOREST_GROUND)
+];
+
+const FOREST_ICE: RouteSegment[] = [
+  walk(333, FOREST_GROUND),
+  jump(422, 560.7, FOREST.step1),
+  walk(597, FOREST.step1),
+  jump(636, 775.38, FOREST.step2),
+  walk(779, FOREST.step2, -1, "forest-ice-gem-1"),
+  walk(798, FOREST.step2),
+  jump(860, 1050.73, FOREST.step3),
+  walk(1100, FOREST.step3),
+  jump(1140, 1294.05, FOREST.step4),
+  walk(1381, FOREST.step4),
+  jump(1420, 1566.72, FOREST.step5),
+  walk(1620, FOREST.step5),
+  jump(1660, 1847.07, FOREST.step6),
+  walk(1851, FOREST.step6, -1, "forest-ice-gem-2"),
+  walk(1909, FOREST.step6),
+  jump(1948, 2131.4, FOREST.step7),
+  walk(2155, FOREST.step7, 1, "forest-ice-gem-3"),
+  walk(2200, FOREST.step7),
+  drop(2312, FOREST_GROUND),
+  walk(2461, FOREST_GROUND)
+];
+
+/** Ice cave: alternating one-way and solid platforms, with a mid-level drop. */
+const ICE_FIRE: RouteSegment[] = [
+  walk(241, ICE_GROUND),
+  jump(310, 453.05, ICE.step1),
+  walk(431, ICE.step1, -1, "ice-fire-gem-1"),
+  walk(468, ICE.step1),
+  jump(508, 654.72, ICE.step2),
+  walk(692, ICE.step2),
+  jump(732, 878.72, ICE.step3),
+  walk(916, ICE.step3),
+  jump(956, 1102.72, ICE.step4),
+  walk(1115, ICE.step4, -1, "ice-fire-gem-2"),
+  walk(1107, ICE.step4),
+  jump(1162, 1349.07, ICE.step5),
+  walk(1364, ICE.step5),
+  jump(1404, 1591.07, ICE.step6),
+  walk(1595, ICE.step6, -1, "ice-fire-gem-3"),
+  walk(1653, ICE.step6),
+  jump(1692, 1838.72, ICE.step7),
+  walk(1883, ICE.step7),
+  jump(1924, 2070.72, ICE.step8),
+  walk(2132, ICE.step8),
+  jump(2186, 2373.07, ICE.step9),
+  walk(2355, ICE.step9, -1, "ice-fire-gem-4"),
+  walk(2355, ICE.step9),
+  jump(2426, 2613.07, ICE.step10),
+  walk(2650, ICE.step10),
+  drop(2760, ICE_GROUND),
+  walk(2685, ICE_GROUND, -1)
+];
+
+const ICE_ICE: RouteSegment[] = [
+  walk(241, ICE_GROUND),
+  jump(310, 453.05, ICE.step1),
+  walk(468, ICE.step1),
+  jump(508, 654.72, ICE.step2),
+  walk(655, ICE.step2, -1, "ice-ice-gem-1"),
+  walk(692, ICE.step2),
+  jump(732, 878.72, ICE.step3),
+  walk(916, ICE.step3),
+  jump(956, 1102.72, ICE.step4),
+  walk(1107, ICE.step4),
+  jump(1162, 1349.07, ICE.step5),
+  walk(1335, ICE.step5, -1, "ice-ice-gem-2"),
+  walk(1364, ICE.step5),
+  jump(1404, 1591.07, ICE.step6),
+  walk(1653, ICE.step6),
+  jump(1692, 1838.72, ICE.step7),
+  walk(1851, ICE.step7, -1, "ice-ice-gem-3"),
+  walk(1883, ICE.step7),
+  jump(1924, 2070.72, ICE.step8),
+  walk(2132, ICE.step8),
+  jump(2186, 2373.07, ICE.step9),
+  walk(2355, ICE.step9),
+  jump(2426, 2613.07, ICE.step10),
+  walk(2587, ICE.step10, -1, "ice-ice-gem-4"),
+  walk(2650, ICE.step10),
+  drop(2760, ICE_GROUND),
+  walk(2765, ICE_GROUND)
+];
+
+/** Fire: the longest level, zig-zagging between high and low platforms. */
+const FIRE_FIRE: RouteSegment[] = [
+  walk(238, FIRE_GROUND),
+  jump(314, 453.38, FIRE.step1),
+  walk(431, FIRE.step1, -1, "fire-fire-gem-1"),
+  walk(468, FIRE.step1),
+  jump(508, 647.38, FIRE.step2),
+  walk(692, FIRE.step2),
+  jump(732, 878.72, FIRE.step3),
+  walk(891, FIRE.step3, -1, "fire-fire-gem-2"),
+  walk(916, FIRE.step3),
+  jump(970, 1157.07, FIRE.step4),
+  walk(1139, FIRE.step4),
+  jump(1210, 1397.07, FIRE.step5),
+  walk(1379, FIRE.step5, -1, "fire-fire-gem-3"),
+  walk(1429, FIRE.step5),
+  jump(1468, 1614.72, FIRE.step6),
+  walk(1652, FIRE.step6),
+  jump(1692, 1838.72, FIRE.step7),
+  walk(1859, FIRE.step7, 1, "fire-fire-gem-4"),
+  walk(1876, FIRE.step7),
+  jump(1930, 2117.07, FIRE.step8),
+  walk(2099, FIRE.step8),
+  jump(2170, 2357.07, FIRE.step9),
+  walk(2389, FIRE.step9),
+  jump(2428, 2574.72, FIRE.step10),
+  walk(2612, FIRE.step10),
+  jump(2652, 2798.72, FIRE.step11),
+  walk(2811, FIRE.step11, -1, "fire-fire-gem-5"),
+  walk(2875, FIRE.step11),
+  drop(3032, FIRE_GROUND),
+  walk(3021, FIRE_GROUND, -1)
+];
+
+const FIRE_ICE: RouteSegment[] = [
+  walk(238, FIRE_GROUND),
+  jump(314, 453.38, FIRE.step1),
+  walk(468, FIRE.step1),
+  jump(508, 647.38, FIRE.step2),
+  walk(655, FIRE.step2, -1, "fire-ice-gem-1"),
+  walk(692, FIRE.step2),
+  jump(732, 878.72, FIRE.step3),
+  walk(916, FIRE.step3),
+  jump(970, 1157.07, FIRE.step4),
+  walk(1131, FIRE.step4, -1, "fire-ice-gem-2"),
+  walk(1139, FIRE.step4),
+  jump(1210, 1397.07, FIRE.step5),
+  walk(1429, FIRE.step5),
+  jump(1468, 1614.72, FIRE.step6),
+  walk(1619, FIRE.step6, -1, "fire-ice-gem-3"),
+  walk(1652, FIRE.step6),
+  jump(1692, 1838.72, FIRE.step7),
+  walk(1876, FIRE.step7),
+  jump(1930, 2117.07, FIRE.step8),
+  walk(2099, FIRE.step8, -1, "fire-ice-gem-4"),
+  walk(2099, FIRE.step8),
+  jump(2170, 2357.07, FIRE.step9),
+  walk(2389, FIRE.step9),
+  jump(2428, 2574.72, FIRE.step10),
+  walk(2579, FIRE.step10, -1, "fire-ice-gem-5"),
+  walk(2612, FIRE.step10),
+  jump(2652, 2798.72, FIRE.step11),
+  walk(2875, FIRE.step11),
+  drop(3032, FIRE_GROUND),
+  walk(3101, FIRE_GROUND)
+];
+
 export const FULL_RUN_ROUTES: LevelRoute[] = [
-  {
-    levelId: "forest-01",
-    fireGems: 3,
-    iceGems: 3,
-    fire: [
-      {
-        kind: "jump",
-        trigger: 406,
-        takeoffMin: 380,
-        takeoffMax: 440,
-        dir: 1,
-        landing: zone("forest-step-1", 480, 192, 568)
-      },
-      { kind: "walk", target: 600, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 644,
-        takeoffMin: 620,
-        takeoffMax: 674,
-        dir: 1,
-        landing: zone("forest-step-2", 736, 160, 480)
-      },
-      { kind: "walk", target: 840, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 852,
-        takeoffMin: 816,
-        takeoffMax: 896,
-        dir: 1,
-        landing: zone("forest-step-3", 976, 200, 560)
-      },
-      { kind: "walk", target: 1117, dir: 1 },
-      // Rise 48 px, gap 88 px (forest-step-3 widened to 200 px so this critical gap stays
-      // within 70% of the measured 132 px jump reach). Verified window [1125, 1176].
-      {
-        kind: "jump",
-        trigger: 1132,
-        takeoffMin: 1125,
-        takeoffMax: 1176,
-        dir: 1,
-        landing: zone("forest-step-4", 1264, 192, 512)
-      },
-      { kind: "walk", target: 1390, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1431,
-        takeoffMin: 1401,
-        takeoffMax: 1456,
-        dir: 1,
-        landing: zone("forest-step-5", 1536, 160, 448)
-      },
-      { kind: "walk", target: 1600, dir: 1 },
-      // Fire is lava-immune: drop straight into the lava pool and walk out.
-      { kind: "drop", stopX: 1750, dir: 1, landing: FOREST_GROUND },
-      // Stand on the fire exit (interaction rect 2372..2412, centre 2392).
-      { kind: "walk", target: 2380, dir: 1, final: true }
-    ],
-    ice: [
-      {
-        kind: "jump",
-        trigger: 406,
-        takeoffMin: 380,
-        takeoffMax: 440,
-        dir: 1,
-        landing: zone("forest-step-1", 480, 192, 568)
-      },
-      { kind: "walk", target: 632, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 644,
-        takeoffMin: 624,
-        takeoffMax: 674,
-        dir: 1,
-        landing: zone("forest-step-2", 736, 160, 480)
-      },
-      { kind: "walk", target: 800, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 852,
-        takeoffMin: 816,
-        takeoffMax: 896,
-        dir: 1,
-        landing: zone("forest-step-3", 976, 200, 560)
-      },
-      { kind: "walk", target: 1117, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1132,
-        takeoffMin: 1125,
-        takeoffMax: 1176,
-        dir: 1,
-        landing: zone("forest-step-4", 1264, 192, 512)
-      },
-      { kind: "walk", target: 1419, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1431,
-        takeoffMin: 1405,
-        takeoffMax: 1456,
-        dir: 1,
-        landing: zone("forest-step-5", 1536, 160, 448)
-      },
-      { kind: "walk", target: 1644, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1656,
-        takeoffMin: 1620,
-        takeoffMax: 1696,
-        dir: 1,
-        landing: zone("forest-step-6", 1792, 192, 512)
-      },
-      { kind: "walk", target: 1870, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1964,
-        takeoffMin: 1940,
-        takeoffMax: 1984,
-        dir: 1,
-        landing: zone("forest-step-7", 2112, 160, 560)
-      },
-      { kind: "walk", target: 2180, dir: 1 },
-      { kind: "drop", stopX: 2320, dir: 1, landing: FOREST_GROUND },
-      { kind: "walk", target: 2460, dir: 1, final: true }
-    ]
-  },
-  {
-    levelId: "ice-cave-01",
-    fireGems: 4,
-    iceGems: 4,
-    fire: [
-      {
-        kind: "jump",
-        trigger: 321,
-        takeoffMin: 300,
-        takeoffMax: 349,
-        dir: 1,
-        landing: zone("ice-step-1", 384, 160, 576)
-      },
-      { kind: "walk", target: 460, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 508,
-        takeoffMin: 476,
-        takeoffMax: 544,
-        dir: 1,
-        landing: zone("ice-step-2", 608, 160, 512)
-      },
-      { kind: "walk", target: 680, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 736,
-        takeoffMin: 700,
-        takeoffMax: 768,
-        dir: 1,
-        landing: zone("ice-step-3", 832, 160, 448)
-      },
-      { kind: "walk", target: 900, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 958,
-        takeoffMin: 924,
-        takeoffMax: 992,
-        dir: 1,
-        landing: zone("ice-step-4", 1056, 192, 384)
-      },
-      { kind: "walk", target: 1140, dir: 1 },
-      { kind: "drop", stopX: 1310, dir: 1, landing: zone("ice-step-5", 1280, 160, 448) },
-      { kind: "walk", target: 1384, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1396,
-        takeoffMin: 1364,
-        takeoffMax: 1440,
-        dir: 1,
-        landing: zone("ice-step-6", 1536, 192, 512)
-      },
-      { kind: "walk", target: 1620, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1696,
-        takeoffMin: 1660,
-        takeoffMax: 1728,
-        dir: 1,
-        landing: zone("ice-step-7", 1792, 168, 448)
-      },
-      { kind: "walk", target: 1922, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1934,
-        takeoffMin: 1918,
-        takeoffMax: 1960,
-        dir: 1,
-        landing: zone("ice-step-8", 2048, 192, 384)
-      },
-      { kind: "walk", target: 2184, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 2196,
-        takeoffMin: 2160,
-        takeoffMax: 2240,
-        dir: 1,
-        landing: zone("ice-step-9", 2304, 160, 448)
-      },
-      { kind: "walk", target: 2380, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 2426,
-        takeoffMin: 2390,
-        takeoffMax: 2464,
-        dir: 1,
-        landing: zone("ice-step-10", 2528, 192, 512)
-      },
-      { kind: "walk", target: 2650, dir: 1 },
-      { kind: "drop", stopX: 2735, dir: 1, landing: ICE_GROUND },
-      { kind: "walk", target: 2690, dir: -1, final: true }
-    ],
-    ice: [
-      {
-        kind: "jump",
-        trigger: 321,
-        takeoffMin: 300,
-        takeoffMax: 349,
-        dir: 1,
-        landing: zone("ice-step-1", 384, 160, 576)
-      },
-      { kind: "walk", target: 496, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 508,
-        takeoffMin: 480,
-        takeoffMax: 544,
-        dir: 1,
-        landing: zone("ice-step-2", 608, 160, 512)
-      },
-      { kind: "walk", target: 680, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 736,
-        takeoffMin: 700,
-        takeoffMax: 768,
-        dir: 1,
-        landing: zone("ice-step-3", 832, 160, 448)
-      },
-      { kind: "walk", target: 946, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 958,
-        takeoffMin: 927,
-        takeoffMax: 992,
-        dir: 1,
-        landing: zone("ice-step-4", 1056, 192, 384)
-      },
-      { kind: "walk", target: 1140, dir: 1 },
-      { kind: "drop", stopX: 1310, dir: 1, landing: zone("ice-step-5", 1280, 160, 448) },
-      { kind: "walk", target: 1360, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1396,
-        takeoffMin: 1364,
-        takeoffMax: 1440,
-        dir: 1,
-        landing: zone("ice-step-6", 1536, 192, 512)
-      },
-      { kind: "walk", target: 1684, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1696,
-        takeoffMin: 1661,
-        takeoffMax: 1728,
-        dir: 1,
-        landing: zone("ice-step-7", 1792, 168, 448)
-      },
-      { kind: "walk", target: 1870, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1934,
-        takeoffMin: 1914,
-        takeoffMax: 1960,
-        dir: 1,
-        landing: zone("ice-step-8", 2048, 192, 384)
-      },
-      { kind: "walk", target: 2184, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 2196,
-        takeoffMin: 2160,
-        takeoffMax: 2240,
-        dir: 1,
-        landing: zone("ice-step-9", 2304, 160, 448)
-      },
-      { kind: "walk", target: 2414, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 2426,
-        takeoffMin: 2390,
-        takeoffMax: 2464,
-        dir: 1,
-        landing: zone("ice-step-10", 2528, 192, 512)
-      },
-      { kind: "walk", target: 2610, dir: 1 },
-      // Ice is water-immune but must clear the lava pool at 2432..2560: stay high until past it.
-      { kind: "drop", stopX: 2760, dir: 1, landing: ICE_GROUND },
-      { kind: "walk", target: 2770, dir: 1, final: true }
-    ]
-  },
-  {
-    levelId: "fire-01",
-    fireGems: 5,
-    iceGems: 5,
-    fire: [
-      {
-        kind: "jump",
-        trigger: 314,
-        takeoffMin: 284,
-        takeoffMax: 345,
-        dir: 1,
-        landing: zone("fire-step-1", 384, 160, 568)
-      },
-      { kind: "walk", target: 460, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 516,
-        takeoffMin: 495,
-        takeoffMax: 544,
-        dir: 1,
-        landing: zone("fire-step-2", 608, 160, 480)
-      },
-      { kind: "walk", target: 680, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 736,
-        takeoffMin: 700,
-        takeoffMax: 768,
-        dir: 1,
-        landing: zone("fire-step-3", 832, 192, 416)
-      },
-      { kind: "walk", target: 910, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 956,
-        takeoffMin: 920,
-        takeoffMax: 1000,
-        dir: 1,
-        landing: zone("fire-step-4", 1088, 160, 480)
-      },
-      { kind: "walk", target: 1184, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1196,
-        takeoffMin: 1160,
-        takeoffMax: 1240,
-        dir: 1,
-        landing: zone("fire-step-5", 1312, 192, 544)
-      },
-      { kind: "walk", target: 1400, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1468,
-        takeoffMin: 1434,
-        takeoffMax: 1504,
-        dir: 1,
-        landing: zone("fire-step-6", 1568, 160, 480)
-      },
-      { kind: "walk", target: 1640, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1696,
-        takeoffMin: 1660,
-        takeoffMax: 1728,
-        dir: 1,
-        landing: zone("fire-step-7", 1792, 192, 416)
-      },
-      { kind: "walk", target: 1880, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1936,
-        takeoffMin: 1900,
-        takeoffMax: 1980,
-        dir: 1,
-        landing: zone("fire-step-8", 2048, 160, 480)
-      },
-      { kind: "walk", target: 2144, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 2156,
-        takeoffMin: 2120,
-        takeoffMax: 2200,
-        dir: 1,
-        landing: zone("fire-step-9", 2272, 192, 544)
-      },
-      { kind: "walk", target: 2416, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 2428,
-        takeoffMin: 2398,
-        takeoffMax: 2464,
-        dir: 1,
-        landing: zone("fire-step-10", 2528, 160, 480)
-      },
-      { kind: "walk", target: 2644, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 2656,
-        takeoffMin: 2622,
-        takeoffMax: 2688,
-        dir: 1,
-        landing: zone("fire-step-11", 2752, 192, 416)
-      },
-      { kind: "walk", target: 2830, dir: 1 },
-      // Fire is lava-immune: the final drop may land inside the last lava pool.
-      { kind: "drop", stopX: 2960, dir: 1, landing: FIRE_GROUND },
-      // Walk onto the fire exit (interaction rect 3012..3052, centre 3032).
-      { kind: "walk", target: 3025, dir: 1, final: true }
-    ],
-    ice: [
-      {
-        kind: "jump",
-        trigger: 314,
-        takeoffMin: 284,
-        takeoffMax: 345,
-        dir: 1,
-        landing: zone("fire-step-1", 384, 160, 568)
-      },
-      { kind: "walk", target: 504, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 516,
-        takeoffMin: 498,
-        takeoffMax: 544,
-        dir: 1,
-        landing: zone("fire-step-2", 608, 160, 480)
-      },
-      { kind: "walk", target: 680, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 736,
-        takeoffMin: 700,
-        takeoffMax: 768,
-        dir: 1,
-        landing: zone("fire-step-3", 832, 192, 416)
-      },
-      { kind: "walk", target: 944, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 956,
-        takeoffMin: 920,
-        takeoffMax: 1000,
-        dir: 1,
-        landing: zone("fire-step-4", 1088, 160, 480)
-      },
-      { kind: "walk", target: 1150, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1196,
-        takeoffMin: 1160,
-        takeoffMax: 1240,
-        dir: 1,
-        landing: zone("fire-step-5", 1312, 192, 544)
-      },
-      { kind: "walk", target: 1456, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1468,
-        takeoffMin: 1437,
-        takeoffMax: 1504,
-        dir: 1,
-        landing: zone("fire-step-6", 1568, 160, 480)
-      },
-      { kind: "walk", target: 1640, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1696,
-        takeoffMin: 1660,
-        takeoffMax: 1728,
-        dir: 1,
-        landing: zone("fire-step-7", 1792, 192, 416)
-      },
-      { kind: "walk", target: 1924, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 1936,
-        takeoffMin: 1900,
-        takeoffMax: 1980,
-        dir: 1,
-        landing: zone("fire-step-8", 2048, 160, 480)
-      },
-      { kind: "walk", target: 2120, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 2156,
-        takeoffMin: 2120,
-        takeoffMax: 2200,
-        dir: 1,
-        landing: zone("fire-step-9", 2272, 192, 544)
-      },
-      { kind: "walk", target: 2416, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 2428,
-        takeoffMin: 2398,
-        takeoffMax: 2464,
-        dir: 1,
-        landing: zone("fire-step-10", 2528, 160, 480)
-      },
-      { kind: "walk", target: 2600, dir: 1 },
-      {
-        kind: "jump",
-        trigger: 2656,
-        takeoffMin: 2620,
-        takeoffMax: 2688,
-        dir: 1,
-        landing: zone("fire-step-11", 2752, 192, 416)
-      },
-      { kind: "walk", target: 2900, dir: 1 },
-      // Ice must land past the last lava pool (2848..3008): release at 3020.
-      { kind: "drop", stopX: 3020, dir: 1, landing: FIRE_GROUND },
-      { kind: "walk", target: 3100, dir: 1, final: true }
-    ]
-  }
+  { levelId: "forest-01", fireGems: 3, iceGems: 3, fire: FOREST_FIRE, ice: FOREST_ICE },
+  { levelId: "ice-cave-01", fireGems: 4, iceGems: 4, fire: ICE_FIRE, ice: ICE_ICE },
+  { levelId: "fire-01", fireGems: 5, iceGems: 5, fire: FIRE_FIRE, ice: FIRE_ICE }
 ];
