@@ -50,6 +50,21 @@ export interface SharedCameraOptions {
 const BODY_HALF_WIDTH = fromFixedPoint(CHARACTER_BODY_WIDTH) / 2;
 const BODY_HALF_HEIGHT = fromFixedPoint(CHARACTER_BODY_HEIGHT) / 2;
 
+/**
+ * Maximum zoom-in, i.e. the closest the camera gets when both players stand together.
+ *
+ * The canvas is 960x540, so zoom 2 showed only a 480x270 slice of the world - less than one
+ * jump arc (the jump spans ~190 px horizontally and 153 px vertically) and, at ground level,
+ * not even the next platform: the camera clamps to the level floor, leaving the view at
+ * y 450..720 while `forest-step-5` sits at y 448. Players were jumping at a ledge they could
+ * not see.
+ *
+ * 1.2 shows 800x450 world pixels: 31% of the 2560 px level width instead of 18%, two full jump
+ * arcs of look-ahead, and the entire vertical play space (y 270..720) once the camera settles
+ * against the floor. Anything above ~1.4 starts cropping the next platform off the top again.
+ */
+export const DEFAULT_MAX_ZOOM = 1.2;
+
 interface Point {
   x: number;
   y: number;
@@ -69,7 +84,7 @@ export function createSharedCameraController(
   const deadzone = options.deadzone ?? { width: 96, height: 64 };
   const smoothingRate = options.smoothingRate ?? 8;
   const minZoom = options.minZoom ?? 0.5;
-  const maxZoom = options.maxZoom ?? 2;
+  const maxZoom = options.maxZoom ?? DEFAULT_MAX_ZOOM;
   const padding = options.padding ?? 64;
   const separationThreshold = options.separationThreshold ?? 160;
   const indicatorInset = options.indicatorInset ?? 28;

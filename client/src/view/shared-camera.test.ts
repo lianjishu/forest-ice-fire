@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import type Phaser from "phaser";
 import type { Level } from "@forest-ice-fire/shared";
 import type { RenderPlayer } from "./render-state";
-import { createSharedCameraController, type SharedCameraState } from "./shared-camera";
+import {
+  createSharedCameraController,
+  DEFAULT_MAX_ZOOM,
+  type SharedCameraState
+} from "./shared-camera";
 import { SeparationIndicatorRenderer } from "./separation-indicator-renderer";
 
 const LEVEL: Level = {
@@ -181,7 +185,9 @@ describe("shared camera", () => {
   });
 
   it("falls back to the living player and handles coincident players", () => {
-    const camera = createSharedCameraController();
+    // Pin the zoom so the level-bounds clamp does not decide the expected x; this test is about
+    // which player the focus follows, not about how much world is visible.
+    const camera = createSharedCameraController({ maxZoom: 2 });
     const alive = camera.update(
       [player("fire", 300, 400), player("ice", 900, 500, false)],
       LEVEL,
@@ -272,7 +278,8 @@ describe("shared camera", () => {
   });
 
   it("reset hard-cuts to a new level without returning to the old focus", () => {
-    const camera = createSharedCameraController();
+    // Pinned zoom keeps the world-bounds clamp out of the expected values (see the test above).
+    const camera = createSharedCameraController({ maxZoom: 2 });
     camera.update([player("fire", 1800, 900), player("ice", 1900, 900)], LEVEL, VIEWPORT, 1);
     camera.reset([player("fire", 100, 100), player("ice", 140, 100)], LEVEL);
     const state = camera.update(
@@ -284,6 +291,25 @@ describe("shared camera", () => {
     expect(state.x).toBe(200);
     expect(state.y).toBe(150);
     expect(state.zoom).toBe(2);
+  });
+
+  it("default zoom shows enough of the level to see the next platforms", () => {
+    // The real canvas is 960x540 (Phaser.Scale.FIT keeps that internal size). At the old max zoom
+    // of 2 the view was 480x270 world pixels, which at ground level showed only y 450..720 - the
+    // next platform (forest-step-5, top y 448) was cropped off the screen.
+    const viewport = { width: 960, height: 540 };
+    const camera = createSharedCameraController();
+    const state = camera.update(
+      [player("fire", 100, 641), player("ice", 144, 641)],
+      LEVEL,
+      viewport,
+      1 / 60
+    );
+    const visibleWidth = viewport.width / state.zoom;
+    const visibleHeight = viewport.height / state.zoom;
+    expect(visibleWidth).toBeGreaterThanOrEqual(800);
+    expect(visibleHeight).toBeGreaterThanOrEqual(450);
+    expect(state.zoom).toBeLessThanOrEqual(DEFAULT_MAX_ZOOM);
   });
 });
 
