@@ -26,7 +26,7 @@ export const FOREST_LEVEL: Level = LevelSchema.parse({
       material: "wood"
     },
     { id: "forest-step-6", x: 1792, y: 512, width: 192, height: 32, material: "stone" },
-    { id: "forest-step-7", x: 2112, y: 560, width: 160, height: 32, material: "wood" }
+    { id: "forest-step-7", x: 2096, y: 560, width: 160, height: 32, material: "wood" }
   ],
   hazards: [
     { id: "forest-water", kind: "water", x: 864, y: 640, width: 128, height: 16 },
@@ -80,7 +80,7 @@ export const ICE_CAVE_LEVEL: Level = LevelSchema.parse({
     { id: "ice-step-5", x: 1280, y: 448, width: 160, height: 32, material: "stone" },
     { id: "ice-step-6", x: 1536, y: 512, width: 192, height: 32, oneWay: true, material: "ice" },
     { id: "ice-step-7", x: 1792, y: 448, width: 168, height: 32, material: "stone" },
-    { id: "ice-step-8", x: 2048, y: 384, width: 192, height: 32, material: "ice" },
+    { id: "ice-step-8", x: 2032, y: 384, width: 192, height: 32, material: "ice" },
     { id: "ice-step-9", x: 2304, y: 448, width: 160, height: 32, oneWay: true, material: "ice" },
     { id: "ice-step-10", x: 2528, y: 512, width: 192, height: 32, material: "stone" }
   ],

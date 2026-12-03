@@ -67,7 +67,7 @@ describe("character tuning", () => {
     expect(CHARACTER_BODY_WIDTH).toBe(toFixedPoint(22));
     expect(CHARACTER_BODY_HEIGHT).toBe(toFixedPoint(30));
     expect(CHARACTER_MOVE_SPEED_PER_TICK).toBe(939);
-    expect(CHARACTER_JUMP_SPEED_PER_TICK).toBe(2389);
+    expect(CHARACTER_JUMP_SPEED_PER_TICK).toBe(2987);
     expect(CHARACTER_RISE_GRAVITY_PER_TICK).toBe(114);
     expect(CHARACTER_FALL_GRAVITY_PER_TICK).toBe(199);
     expect(CHARACTER_MAX_FALL_SPEED_PER_TICK).toBe(3072);

@@ -26,7 +26,23 @@ export interface CharacterTuning {
 export const CHARACTER_BODY_WIDTH = toFixedPoint(22);
 export const CHARACTER_BODY_HEIGHT = toFixedPoint(30);
 export const CHARACTER_MOVE_SPEED_PER_TICK = pixelsToFixedVelocity(220);
-export const CHARACTER_JUMP_SPEED_PER_TICK = pixelsToFixedVelocity(560);
+/**
+ * Launch speed.
+ *
+ * Raised from the starting value of 560 px/s after measuring the three levels. 560 px/s gives a
+ * 93 px apex - only 5 px of clearance over the tightest 88 px rise, which leaves the body two or
+ * three ticks to travel horizontally above the platform and caps every route's landing margin at
+ * ~11 px. 620 px/s gives a 115 px apex and made every hop land correctly, but only with a
+ * *running* takeoff that pressed jump right at the platform edge - and that takeoff depended on
+ * input latency: on the tight hops the character ran off the ledge before the press was applied.
+ *
+ * 700 px/s is chosen for the *standing* takeoff the route driver now uses: the character walks to
+ * a takeoff point that keeps a 14 px margin from the source platform's edge, stops, and jumps.
+ * With `forest-step-7` and `ice-step-8` moved 16 px left (see the level data), every hop of every
+ * level now lands at least 30 px from the nearer platform edge, and every gem is passed with at
+ * least 10 px of overlap.
+ */
+export const CHARACTER_JUMP_SPEED_PER_TICK = pixelsToFixedVelocity(700);
 export const CHARACTER_RISE_GRAVITY_PER_TICK = pixelsToFixedAcceleration(1600);
 export const CHARACTER_FALL_GRAVITY_PER_TICK = pixelsToFixedAcceleration(2800);
 export const CHARACTER_MAX_FALL_SPEED_PER_TICK = pixelsToFixedVelocity(720);

@@ -78,10 +78,12 @@ describe("measureJumpMetrics", () => {
   });
 
   it("increases measured reach when jump speed increases", () => {
+    // Compare against a speed *above* the current default, so raising the default tuning does not
+    // silently turn this into a "stronger is weaker" assertion.
     const baseline = measureJumpMetrics();
     const stronger = measureJumpMetrics({
       ...DEFAULT_CHARACTER_TUNING,
-      jumpSpeedPerTick: pixelsToFixedVelocity(640)
+      jumpSpeedPerTick: pixelsToFixedVelocity(800)
     });
 
     expect(stronger.apexPx).toBeGreaterThan(baseline.apexPx);
