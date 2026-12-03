@@ -11,7 +11,12 @@ export class RoomPreviewScene extends Phaser.Scene {
     super("room-preview");
   }
 
+  preload(): void {
+    StateRenderer.preload(this);
+  }
+
   create(): void {
+    StateRenderer.prepare(this);
     this.stateRenderer = new StateRenderer(this);
     this.cameras.main.centerOn(480, 270);
     this.cameras.main.setZoom(0.5);

@@ -22,7 +22,12 @@ export class GameplayScene extends Phaser.Scene {
     super("gameplay");
   }
 
+  preload(): void {
+    StateRenderer.preload(this);
+  }
+
   create(): void {
+    StateRenderer.prepare(this);
     this.stateRenderer = new StateRenderer(this);
     this.separationIndicator = new SeparationIndicatorRenderer(this);
     this.reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");

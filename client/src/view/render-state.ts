@@ -21,6 +21,10 @@ export interface RenderPlayer {
   playerId: string;
   x: number;
   y: number;
+  /** Pixels per second; used only to pick a sprite pose, never for simulation. */
+  vx: number;
+  vy: number;
+  grounded: boolean;
   element: "fire" | "ice";
   facing: -1 | 1;
   alive: boolean;
@@ -48,6 +52,9 @@ export function snapshotToRenderPlayers(
     playerId: player.playerId,
     x: player.x,
     y: player.y,
+    vx: player.vx,
+    vy: player.vy,
+    grounded: player.grounded,
     element: elements.get(player.playerId) ?? "fire",
     facing: player.facing,
     alive: player.alive,
