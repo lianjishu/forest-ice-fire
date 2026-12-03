@@ -1,6 +1,10 @@
 import Phaser from "phaser";
-import { CHARACTER_BODY_HEIGHT, CHARACTER_BODY_WIDTH } from "@forest-ice-fire/shared";
-import type { RenderFrame, RenderPlayer } from "./render-state";
+import {
+  CHARACTER_RENDER_HEIGHT,
+  CHARACTER_RENDER_WIDTH,
+  type RenderFrame,
+  type RenderPlayer
+} from "./render-state";
 
 export { snapshotToRenderPlayers, toRenderPixel } from "./render-state";
 export type { RenderFrame, RenderPlayer } from "./render-state";
@@ -67,21 +71,28 @@ export class StateRenderer {
   private drawPlayer(player: RenderPlayer): void {
     if (!player.alive) return;
     const graphics = this.graphics;
-    graphics.fillStyle(
-      player.element === "fire" ? 0xf0a06b : 0x94dff3,
-      player.invulnerable ? 0.5 : 1
-    );
-    graphics.fillRoundedRect(player.x, player.y, CHARACTER_BODY_WIDTH, CHARACTER_BODY_HEIGHT, 5);
-    graphics.fillStyle(0xeaf8ef, 0.9);
-    graphics.fillCircle(player.x + CHARACTER_BODY_WIDTH / 2, player.y + 9, 4);
+    const width = CHARACTER_RENDER_WIDTH;
+    const height = CHARACTER_RENDER_HEIGHT;
+    const alpha = player.invulnerable ? 0.45 : 1;
+    const x = player.x;
+    const y = player.y;
+    const isFire = player.element === "fire";
+
+    // Body: a slightly tapered capsule so the silhouette reads as a figure, not a slab.
+    graphics.fillStyle(isFire ? 0xf0a06b : 0x94dff3, alpha);
+    graphics.fillRoundedRect(x, y + height * 0.28, width, height * 0.72, 4);
+    // Head sits above the torso, matching the 22x30 physics body.
+    graphics.fillCircle(x + width / 2, y + height * 0.22, width * 0.34);
+    // Element accent band across the chest.
+    graphics.fillStyle(isFire ? 0xffd0a8 : 0xd6f5ff, alpha);
+    graphics.fillRect(x + width * 0.18, y + height * 0.5, width * 0.64, 2);
+    // Eyes face the direction of travel.
+    graphics.fillStyle(0x16241d, 0.9 * alpha);
+    const eyeOffset = width * 0.12 * player.facing;
+    graphics.fillCircle(x + width / 2 + eyeOffset, y + height * 0.2, 1.6);
     if (player.local) {
-      graphics.lineStyle(2, 0xe8f8df, 0.8);
-      graphics.strokeRect(
-        player.x - 3,
-        player.y - 3,
-        CHARACTER_BODY_WIDTH + 6,
-        CHARACTER_BODY_HEIGHT + 6
-      );
+      graphics.lineStyle(1.5, 0xe8f8df, 0.7);
+      graphics.strokeRoundedRect(x - 3, y - 3, width + 6, height + 6, 5);
     }
   }
 

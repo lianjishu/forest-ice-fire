@@ -294,6 +294,7 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
         x: player.x,
         y: player.y,
         element: elements.get(player.playerId) ?? "fire",
+        facing: player.facing,
         alive: player.alive,
         invulnerable: player.invulnerableTicks > 0,
         local: player.playerId === localId

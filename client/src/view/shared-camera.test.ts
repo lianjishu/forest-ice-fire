@@ -38,6 +38,7 @@ function player(playerId: string, centerX: number, centerY: number, alive = true
     x: centerX - 11,
     y: centerY - 15,
     element: playerId === "fire" ? "fire" : "ice",
+    facing: 1,
     alive,
     invulnerable: false,
     local: false

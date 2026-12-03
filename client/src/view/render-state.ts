@@ -1,10 +1,28 @@
-import { FIXED_POINT_SCALE, type GameSnapshot, type Level } from "@forest-ice-fire/shared";
+import {
+  CHARACTER_BODY_HEIGHT,
+  CHARACTER_BODY_WIDTH,
+  FIXED_POINT_SCALE,
+  fromFixedPoint,
+  type GameSnapshot,
+  type Level
+} from "@forest-ice-fire/shared";
+
+/**
+ * Body size in pixels.
+ *
+ * The shared tuning constants are fixed-point subunits (22 px is stored as 5632). Phaser draws in
+ * pixels, so every renderer must convert at the boundary - passing the raw constants to
+ * `fillRoundedRect` draws a 5632x7680 rectangle that swallows the whole level.
+ */
+export const CHARACTER_RENDER_WIDTH = fromFixedPoint(CHARACTER_BODY_WIDTH);
+export const CHARACTER_RENDER_HEIGHT = fromFixedPoint(CHARACTER_BODY_HEIGHT);
 
 export interface RenderPlayer {
   playerId: string;
   x: number;
   y: number;
   element: "fire" | "ice";
+  facing: -1 | 1;
   alive: boolean;
   invulnerable: boolean;
   local: boolean;
@@ -31,6 +49,7 @@ export function snapshotToRenderPlayers(
     x: player.x,
     y: player.y,
     element: elements.get(player.playerId) ?? "fire",
+    facing: player.facing,
     alive: player.alive,
     invulnerable: player.invulnerableTicks > 0,
     local: player.playerId === localPlayerId
