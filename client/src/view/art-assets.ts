@@ -41,15 +41,62 @@ export const ICE_TILE_NAMES = [
 export const CHARACTER_POSES = ["stand", "walk1", "walk2", "jump", "fall"] as const;
 export type CharacterPose = (typeof CHARACTER_POSES)[number];
 
+/**
+ * Platformer Pack Redux tiles, split per theme. 128x128 px.
+ *
+ * Both themes draw from one pack because the redux Ground/Tiles folders already cover grass,
+ * dirt, stone and lava - using a single pack keeps the silhouettes and shading consistent.
+ * The lists stay separate because the same file name can exist in both folders with different
+ * art (`rock`, `stoneMid`, `sign`), so each theme loads under its own prefix.
+ */
+export const FOREST_TILE_NAMES = [
+  "grassLeft",
+  "grassMid",
+  "grassRight",
+  "grassHalf_mid",
+  "dirtMid",
+  "stoneMid",
+  "bush",
+  "plantPurple",
+  "rock",
+  "mushroomBrown",
+  "mushroomRed",
+  "grass",
+  "sign",
+  "background"
+] as const;
+
+export const FIRE_TILE_NAMES = [
+  "stoneLeft",
+  "stoneMid",
+  "stoneRight",
+  "lava",
+  "lavaTop_high",
+  "spikes",
+  "rock",
+  "signExit",
+  "background"
+] as const;
+
 export const TILE_SIZE = 70;
 /** Opaque height of every character pose, used to scale the sprite onto the 30 px physics body. */
 export const CHARACTER_ART_HEIGHT = 96;
 
 export const ICE_TEXTURE_PREFIX = "ice-";
+export const FOREST_TEXTURE_PREFIX = "forest-";
+export const FIRE_TEXTURE_PREFIX = "fire-";
 export const CHARACTER_TEXTURE_PREFIX = "char-";
 
 export function iceTexture(name: (typeof ICE_TILE_NAMES)[number]): string {
   return ICE_TEXTURE_PREFIX + name;
+}
+
+export function forestTexture(name: (typeof FOREST_TILE_NAMES)[number]): string {
+  return FOREST_TEXTURE_PREFIX + name;
+}
+
+export function fireTexture(name: (typeof FIRE_TILE_NAMES)[number]): string {
+  return FIRE_TEXTURE_PREFIX + name;
 }
 
 export function characterTexture(element: "fire" | "ice", pose: CharacterPose): string {
@@ -60,6 +107,12 @@ export function characterTexture(element: "fire" | "ice", pose: CharacterPose): 
 export function preloadArt(scene: Phaser.Scene): void {
   for (const name of ICE_TILE_NAMES) {
     scene.load.image(iceTexture(name), `/art/ice/${name}.png`);
+  }
+  for (const name of FOREST_TILE_NAMES) {
+    scene.load.image(forestTexture(name), `/art/forest/${name}.png`);
+  }
+  for (const name of FIRE_TILE_NAMES) {
+    scene.load.image(fireTexture(name), `/art/fire/${name}.png`);
   }
   for (const pose of CHARACTER_POSES) {
     scene.load.image(`char-src-${pose}`, `/art/characters/${pose}.png`);
@@ -128,4 +181,11 @@ function recolorTexture(
 /** True when the ice textures actually finished loading (guards the room-preview scene). */
 export function hasIceTextures(scene: Phaser.Scene): boolean {
   return scene.textures.exists(iceTexture("tundraMid"));
+}
+
+/** True when the Redux tiles finished loading for the given theme. */
+export function hasReduxTextures(scene: Phaser.Scene, theme: "forest" | "fire"): boolean {
+  return theme === "forest"
+    ? scene.textures.exists(forestTexture("grassMid"))
+    : scene.textures.exists(fireTexture("stoneMid"));
 }

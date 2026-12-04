@@ -10,10 +10,12 @@ import {
   buildCharacterTextures,
   characterTexture,
   hasIceTextures,
+  hasReduxTextures,
   preloadArt,
   type CharacterPose
 } from "./art-assets";
 import { ART_DEPTH, buildIceArt, destroyStaticArt, type StaticArt } from "./ice-art";
+import { buildReduxArt } from "./redux-art";
 
 export { snapshotToRenderPlayers, toRenderPixel } from "./render-state";
 export type { RenderFrame, RenderPlayer } from "./render-state";
@@ -69,10 +71,19 @@ export class StateRenderer {
     if (this.staticArt) destroyStaticArt(this.staticArt);
     this.staticArt = null;
     this.levelId = frame.level.id;
-    this.artReady = frame.level.theme === "ice-cave" && hasIceTextures(this.scene);
-    this.staticArt = this.artReady
-      ? buildIceArt(this.scene, frame.level)
-      : buildFallbackArt(this.scene, frame.level);
+    const { theme } = frame.level;
+    const reduxTheme = theme === "forest" || theme === "fire" ? theme : null;
+    this.artReady =
+      (theme === "ice-cave" && hasIceTextures(this.scene)) ||
+      (reduxTheme !== null && hasReduxTextures(this.scene, reduxTheme));
+
+    if (theme === "ice-cave" && this.artReady) {
+      this.staticArt = buildIceArt(this.scene, frame.level);
+    } else if (reduxTheme !== null && this.artReady) {
+      this.staticArt = buildReduxArt(this.scene, frame.level, reduxTheme);
+    } else {
+      this.staticArt = buildFallbackArt(this.scene, frame.level);
+    }
     this.destroyPlayerSprites();
   }
 
