@@ -93,7 +93,11 @@ export class GameplayScene extends Phaser.Scene {
     } else {
       this.lastPlayers = snapshotToRenderPlayers(snapshot, state?.localPlayerId ?? null, elements);
     }
-    this.stateRenderer.updatePlayers(this.lastPlayers);
+    this.stateRenderer.updatePlayers(
+      this.lastPlayers,
+      snapshot.collectedGemIds,
+      snapshot.activatedCheckpointIds
+    );
     const nextEpochs = new Map(
       snapshot.players.map((player) => [player.playerId, player.connectionEpoch])
     );
