@@ -1,0 +1,17 @@
+# Normalise line endings to LF in the repository and in the working tree.
+#
+# Windows checkouts have `core.autocrlf=true`, which rewrites files to CRLF on checkout while
+# Prettier expects LF, so `pnpm format:check` failed on files that were never edited. Declaring
+# the policy here overrides autocrlf for every clone.
+* text=auto eol=lf
+
+# Binary assets must never be line-ending converted.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.zip binary

@@ -37,6 +37,15 @@ interface Session {
 export interface NetworkOptions {
   clock?: { now(): number };
   schedulerClock?: { now(): number };
+  /**
+   * Multiplier for the per-IP room create/join buckets and the per-IP owned-room cap.
+   *
+   * The Playwright suite opens several rooms from 127.0.0.1 within a minute, which the
+   * production limits (2 creates and 10 requests per minute, 2 owned rooms) reject by
+   * design. `index.ts` sets a large value only when FIF_E2E=1 is present; production and
+   * every test that does not pass this option keep the default of 1 (no change).
+   */
+  roomRateLimitScale?: number;
 }
 
 type ParsedClientEvent = {
@@ -84,12 +93,20 @@ export function installNetwork(
   options: NetworkOptions = {}
 ): () => void {
   const clock = options.clock ?? { now: () => Date.now() };
+  // Keep production limits untouched; only the explicit E2E escape hatch scales them.
+  const roomRateLimitScale =
+    options.roomRateLimitScale !== undefined && options.roomRateLimitScale > 0
+      ? options.roomRateLimitScale
+      : 1;
+  const createCapacity = ROOM_CREATE_PER_MINUTE * roomRateLimitScale;
+  const joinCapacity = ROOM_REQUESTS_PER_MINUTE * roomRateLimitScale;
+  const ownedRoomLimit = Math.max(MAX_ROOMS_PER_IP, MAX_ROOMS_PER_IP * roomRateLimitScale);
   const sessions = new Map<string, Session>();
   const connectionsByIp = new Map<string, number>();
   const roomOwners = new Map<string, string>();
   const inputLimit = new IpRateLimiter(INPUT_BUCKET_CAPACITY, MAX_INPUTS_PER_SECOND);
-  const joinLimit = new IpRateLimiter(ROOM_REQUESTS_PER_MINUTE, ROOM_REQUESTS_PER_MINUTE / 60);
-  const createLimit = new IpRateLimiter(ROOM_CREATE_PER_MINUTE, ROOM_CREATE_PER_MINUTE / 60);
+  const joinLimit = new IpRateLimiter(joinCapacity, joinCapacity / 60);
+  const createLimit = new IpRateLimiter(createCapacity, createCapacity / 60);
 
   const emitter: RoomEmitter = {
     emit(event, payload, target) {
@@ -248,7 +265,7 @@ export function installNetwork(
           }
           if (request.event === "room:create") {
             const owned = [...roomOwners.values()].filter((owner) => owner === ip).length;
-            if (owned >= MAX_ROOMS_PER_IP) {
+            if (owned >= ownedRoomLimit) {
               throw new RoomError("RATE_LIMITED", "Room limit exceeded", true);
             }
           }

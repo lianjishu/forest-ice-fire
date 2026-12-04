@@ -62,6 +62,7 @@ describe("protocol schemas", () => {
         levelHash: "0123456789abcdef",
         serverTick: 1,
         phase: "hacked",
+        countdownTicks: 0,
         players: [],
         collectedGemIds: [],
         activatedCheckpointIds: [],

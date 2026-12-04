@@ -265,7 +265,7 @@ export class ScreenController {
     this.store.setState({
       room: state.room ? { ...state.room, phase: snapshot.phase } : state.room,
       snapshot,
-      countdownTicks: snapshot.phase === "playing" ? null : state.countdownTicks,
+      countdownTicks: snapshot.phase === "countdown" ? snapshot.countdownTicks : null,
       nextLevelId: snapshot.phase === "level-cleared" ? state.nextLevelId : null,
       screen:
         snapshot.phase === "playing" || snapshot.phase === "paused"

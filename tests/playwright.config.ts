@@ -29,7 +29,9 @@ export default defineConfig({
       command:
         "pnpm --filter @forest-ice-fire/shared build && pnpm --filter @forest-ice-fire/server dev",
       url: `${serverUrl}/healthz`,
-      env: { PORT: serverPort },
+      // FIF_E2E=1 raises the per-IP room create/join limits so repeat runs from 127.0.0.1
+      // do not hit the production rate limit. Production never sets this variable.
+      env: { PORT: serverPort, FIF_E2E: "1" },
       reuseExistingServer: !process.env.CI,
       timeout: 30_000
     },

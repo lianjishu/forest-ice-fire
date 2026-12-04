@@ -597,7 +597,10 @@ export class Room {
       }
       return true;
     }
-    if (this.world.phase === "playing" && this.world.serverTick % SNAPSHOT_INTERVAL_TICKS === 0) {
+    if (
+      (this.world.phase === "playing" || this.world.phase === "countdown") &&
+      this.world.serverTick % SNAPSHOT_INTERVAL_TICKS === 0
+    ) {
       this.broadcast("game:snapshot", this.snapshot());
     }
     return true;

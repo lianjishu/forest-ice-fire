@@ -12,6 +12,8 @@ Session handoffs live in `.claude/docs/`, newest first. When one exists for the 
 
 | Document | Covers |
 |---|---|
+| `.claude/docs/session-handoff-2026-12-04-art-pass.md` | All three levels have Kenney art; character size and camera fixes; remaining work is E2E repeat stability |
+| `.claude/docs/art-assets-research.md` | CC0 asset selection for the three levels, sources, and rendering pitfalls |
 | `.claude/docs/session-handoff-2026-12-03-standing-takeoff.md` | Standing-takeoff routes: all three levels pass in the browser; remaining work is repeat-run stability |
 | `.claude/docs/session-handoff-2026-12-03-route-calibration.md` | Offline verifier and closed-loop jump (done); superseded failure-recovery analysis |
 | `.claude/docs/session-handoff-2026-12-02-input-sequence-fix.md` | Server input-sequence fix (done) and the remaining three-level E2E route recalibration (superseded) |
