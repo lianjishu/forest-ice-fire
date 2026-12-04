@@ -193,6 +193,30 @@ describe("Room", () => {
     expectValidEvents(events);
   });
 
+  it("broadcasts countdown snapshots whose countdown decreases before play starts", () => {
+    const { host, clock, events } = setup();
+    startMatch(host);
+    events.length = 0;
+    advanceTicks(host, clock, 6);
+
+    const snapshots = events
+      .filter(({ event }) => event === "game:snapshot")
+      .map(({ payload }) => payload as ServerEventPayloads["game:snapshot"]);
+    expect(snapshots.length).toBeGreaterThan(0);
+    expect(snapshots.every((snapshot) => snapshot.phase === "countdown")).toBe(true);
+    // 20 Hz cadence: ticks 3 and 6 carry 177 and 174 remaining ticks.
+    expect(snapshots.map((snapshot) => snapshot.countdownTicks)).toEqual([177, 174]);
+
+    advanceTicks(host, clock, 174);
+    expect(host.phase).toBe("playing");
+    const playingSnapshot = events
+      .filter(({ event }) => event === "game:snapshot")
+      .map(({ payload }) => payload as ServerEventPayloads["game:snapshot"])
+      .find((snapshot) => snapshot.phase === "playing");
+    expect(playingSnapshot?.countdownTicks).toBe(0);
+    expectValidEvents(events);
+  });
+
   it("applies contiguous input in order, ignores duplicates, and rejects stale epochs", () => {
     const { host, clock } = setup();
     startMatch(host);

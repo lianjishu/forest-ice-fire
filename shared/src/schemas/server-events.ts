@@ -98,6 +98,11 @@ export const GameSnapshotSchema = z.strictObject({
   levelHash: LevelHashSchema,
   serverTick: TickSchema,
   phase: RoomPhaseSchema,
+  countdownTicks: z
+    .number()
+    .int()
+    .min(0)
+    .max(60 * 30),
   players: z.array(SnapshotPlayerSchema).length(2),
   collectedGemIds: z.array(z.string().min(1).max(64)).max(64),
   activatedCheckpointIds: z.array(z.string().min(1).max(64)).max(32),

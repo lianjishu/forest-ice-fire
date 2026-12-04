@@ -233,6 +233,7 @@ export class AuthoritativeWorld {
       levelHash: this.levelHash,
       serverTick: this.currentServerTick,
       phase: this.currentPhase,
+      countdownTicks: this.countdownTicksRemaining,
       players: this.players.map((player) => ({
         playerId: player.playerId,
         x: fromFixedPoint(player.character.position.x),

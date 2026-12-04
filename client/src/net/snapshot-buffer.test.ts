@@ -17,6 +17,7 @@ function snapshot(serverTick: number, runId = "run"): GameSnapshot {
     levelHash: "a".repeat(16),
     serverTick,
     phase: "playing",
+    countdownTicks: 0,
     players: [],
     collectedGemIds: [],
     activatedCheckpointIds: [],

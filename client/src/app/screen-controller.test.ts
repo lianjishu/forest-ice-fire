@@ -42,6 +42,7 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
     levelHash: "a".repeat(64),
     serverTick: 120,
     phase: "playing",
+    countdownTicks: 0,
     players: [
       {
         playerId: "p1",
@@ -197,6 +198,29 @@ describe("screen controller", () => {
       countdownTicks: 180,
       nextLevelId: null
     });
+  });
+
+  it("tracks the authoritative countdown from snapshots and clears it once playing", () => {
+    const { store, controller } = setup();
+    controller.applyServerEvent("match:started", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: "room",
+      runId: "run",
+      levelAttemptId: "attempt",
+      levelId: "forest-01",
+      levelHash: "a".repeat(64),
+      countdownTicks: 180
+    });
+    expect(store.getState()).toMatchObject({ screen: "countdown", countdownTicks: 180 });
+
+    controller.applyServerEvent(
+      "game:snapshot",
+      snapshot({ phase: "countdown", countdownTicks: 120 })
+    );
+    expect(store.getState()).toMatchObject({ screen: "countdown", countdownTicks: 120 });
+
+    controller.applyServerEvent("game:snapshot", snapshot({ phase: "playing", countdownTicks: 0 }));
+    expect(store.getState()).toMatchObject({ screen: "game", countdownTicks: null });
   });
 
   it("maps a level-cleared full state to the transition screen", () => {
