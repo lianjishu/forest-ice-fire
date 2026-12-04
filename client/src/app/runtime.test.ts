@@ -275,6 +275,57 @@ describe("runtime", () => {
     runtime.dispose();
   });
 
+  it("ignores a snapshot carrying a stale connection epoch instead of rolling the epoch back", () => {
+    const { emit, runtime, tick, advance } = setup();
+    tick();
+    const stale = fullState({ serverTick: 121 });
+    stale.players[0] = { ...stale.players[0]!, connectionEpoch: 0, ackInputSeq: 0 };
+    runtime.applyServerEvent("game:snapshot", stale);
+    advance(34);
+    tick();
+    // Epoch must stay at the credentials value (1); a rollback to 0 would make every
+    // subsequent input fail server-side with STALE_EPOCH.
+    expect(
+      emit.mock.calls
+        .filter(([event]) => event === "player:input")
+        .map(([, input]) => input.connectionEpoch)
+    ).toEqual([1, 1]);
+    runtime.dispose();
+  });
+
+  it("ignores duplicate and older snapshots without rewinding prediction", () => {
+    const { runtime, tick, prediction } = setup();
+    tick();
+    const advanced = prediction.hiddenState.position.x;
+    runtime.applyServerEvent("game:snapshot", fullState({ serverTick: 120 }));
+    runtime.applyServerEvent("game:snapshot", fullState({ serverTick: 119 }));
+    expect(prediction.hiddenState.position.x).toBe(advanced);
+    runtime.dispose();
+  });
+
+  it("retries a resync request after a timeout when the server never answers", () => {
+    const { emit, runtime, advance } = setup();
+    const gap = (eventSeq: number): GameEvent => ({
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: "room",
+      runId: "run",
+      levelAttemptId: "attempt",
+      eventSeq,
+      serverTick: 1,
+      kind: "gem-collected",
+      playerId: "p1",
+      gemId: "gem"
+    });
+    runtime.applyServerEvent("game:event", gap(2));
+    expect(emit).toHaveBeenCalledTimes(1);
+    runtime.applyServerEvent("game:event", gap(5));
+    expect(emit).toHaveBeenCalledTimes(1);
+    advance(2_001);
+    runtime.applyServerEvent("game:event", gap(8));
+    expect(emit).toHaveBeenCalledTimes(2);
+    runtime.dispose();
+  });
+
   it("requests full-state on event gaps", () => {
     const { emit, runtime } = setup();
     runtime.applyServerEvent("game:event", {
