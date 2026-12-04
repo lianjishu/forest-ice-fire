@@ -1,4 +1,4 @@
-import Phaser from "phaser";
+import type Phaser from "phaser";
 import {
   CHARACTER_RENDER_HEIGHT,
   CHARACTER_RENDER_WIDTH,
@@ -16,9 +16,11 @@ import {
 } from "./art-assets";
 import { ART_DEPTH, buildIceArt, destroyStaticArt, type StaticArt } from "./ice-art";
 import { buildReduxArt } from "./redux-art";
+import { dynamicStateChanged } from "./dynamic-state";
 
 export { snapshotToRenderPlayers, toRenderPixel } from "./render-state";
 export type { RenderFrame, RenderPlayer } from "./render-state";
+export { dynamicStateChanged } from "./dynamic-state";
 
 const PALETTES = {
   forest: { sky: 0x102b24, ground: 0x294c38, platform: 0x4c6650, accent: 0x92c68f },
@@ -191,9 +193,22 @@ export class StateRenderer {
     return "stand";
   }
 
-  updatePlayers(players: readonly RenderPlayer[]): void {
+  updatePlayers(
+    players: readonly RenderPlayer[],
+    collectedGemIds?: readonly string[],
+    activatedCheckpointIds?: readonly string[]
+  ): void {
     if (!this.lastFrame) return;
-    this.lastFrame = { ...this.lastFrame, players };
+    const next: RenderFrame = {
+      ...this.lastFrame,
+      players,
+      collectedGemIds: collectedGemIds ?? this.lastFrame.collectedGemIds,
+      activatedCheckpointIds: activatedCheckpointIds ?? this.lastFrame.activatedCheckpointIds
+    };
+    const dynamicChanged = dynamicStateChanged(this.lastFrame, next);
+    this.lastFrame = next;
+    // Repaint the shared graphics buffer only when the gem/checkpoint sets changed, not per frame.
+    if (dynamicChanged) this.drawDynamicLayer(next);
     this.syncPlayerSprites(players);
   }
 

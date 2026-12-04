@@ -22,6 +22,7 @@ function fullState(overrides: Partial<GameFullState> = {}): GameFullState {
     levelHash: level.hash,
     serverTick: 0,
     phase: "playing",
+    countdownTicks: 0,
     players: [
       {
         playerId: "p1",
