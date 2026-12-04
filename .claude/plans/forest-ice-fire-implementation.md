@@ -697,6 +697,23 @@ pnpm test         ✅ 305 项（38 个文件）
 
 退出：3% 丢包、80 ms 抖动下无穿墙、重复死亡或错误通关；1 秒断网 3 秒内恢复；超大载荷、伪造位置和旧 epoch 输入被拒绝；卡顿不会无限追帧。
 
+#### 阶段 6 实施进展（2026-12-04）
+
+**已实现**：
+
+- 客户端快照/epoch/attempt 同步加固（`client/src/app/runtime.ts`）：丢弃旧 epoch、重复和乱序快照，epoch 只增不减；迟到旧 full-state 不覆盖；resync 2 秒超时后允许重发。修复了「旧 epoch 快照把 epoch 回退 → 所有输入被判 STALE_EPOCH 永久卡死」。
+- 服务端边界加固（`server/src/app.ts`、`server/src/net/`）：Engine.IO `allowRequest` Origin allowlist（纯 WebSocket 握手不再可被任意来源连接）；`TRUST_PROXY` 下的 `x-forwarded-for` 客户端 IP；控制面令牌桶（防 resync 放大）；结构化关联日志（运行时字段白名单，永不记录 token 与完整载荷）。
+- 确定性弱网测试（`tests/network/`）：真实 `Room` 在模拟时间上驱动，seeded 丢包/重复/重排/抖动通道，逐 tick 断言无穿墙、每次危险接触恰好一次死亡、通关前置条件成立；1 秒断线 3 秒内恢复 full-state 并恢复。
+- 恶意载荷与重放测试（`tests/security/`）：原型污染、类型滥用、超大/深层嵌套、重复帧重放、旧 epoch 重放、伪造位置/死亡/通关、300 帧模糊循环。
+
+**测试结果**：`pnpm test` 358 项全绿（49 文件）；`typecheck` / `lint` / `format:check` 全绿。
+
+**已知与边界**：
+
+- 超过 16 KiB 的帧由 Engine.IO 在传输层断开（`transport close`），不会返回 `PAYLOAD_TOO_LARGE`；2–16 KiB 区间仍由处理器字节校验拦截。深层嵌套帧由 `JSON.parse` 拒绝，进程存活。
+- 阶段 6 的弱网验证使用确定性模型（模拟通道），真实 CDP 丢包与 100 房间压测留待阶段 7。
+- 该 worktree 最初从 `main`（`7cbf669`）创建，缺整个阶段 5；已合并 `dev` 修正基线。
+
 ### 阶段 7：自动化测试与性能验收
 
 - 补齐 shared/server/client 纯逻辑测试，使用手动时钟和可注入 tick。
