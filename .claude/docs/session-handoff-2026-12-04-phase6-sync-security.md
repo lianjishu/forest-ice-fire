@@ -105,7 +105,14 @@ pnpm typecheck    ✅
 pnpm lint         ✅
 pnpm format:check ✅
 pnpm test         ✅ 358 项（49 文件）
+pnpm test:e2e     ⚠️ 11 通过 / 1 失败（见 5.3）
 ```
+
+**E2E 明细**（`FIF_SERVER_PORT=3750 FIF_CLIENT_PORT=5550`）：
+
+- `smoke` / `multiplayer` / `desktop-ui` 共 10 项，chromium + firefox **全绿**（51.3s），含双人建房/加入/移动/暂停/重连。
+- `full-run` 唯一失败：chromium 与 firefox 分别报 `level-cleared` 超时与 `guest/ice forest-01 segment 10 走位滑落 (resting 1398.4,626.0)`，失败点不同 —— 即阶段 5 已确认并**明确推迟到阶段 7** 的路线余量抖动，与阶段 6 的同步/安全改动无关（本轮只改了旧快照/epoch 处理，不影响走位）。
+- Origin allowlist 已在真实 E2E 服务上验证：E2E 客户端端口（5550）握手 `101`，外来源 `400`。
 
 ### 5.3 基线事故（务必记住）
 

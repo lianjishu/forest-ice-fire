@@ -706,7 +706,7 @@ pnpm test         ✅ 305 项（38 个文件）
 - 确定性弱网测试（`tests/network/`）：真实 `Room` 在模拟时间上驱动，seeded 丢包/重复/重排/抖动通道，逐 tick 断言无穿墙、每次危险接触恰好一次死亡、通关前置条件成立；1 秒断线 3 秒内恢复 full-state 并恢复。
 - 恶意载荷与重放测试（`tests/security/`）：原型污染、类型滥用、超大/深层嵌套、重复帧重放、旧 epoch 重放、伪造位置/死亡/通关、300 帧模糊循环。
 
-**测试结果**：`pnpm test` 358 项全绿（49 文件）；`typecheck` / `lint` / `format:check` 全绿。
+**测试结果**：`pnpm test` 358 项全绿（49 文件）；`typecheck` / `lint` / `format:check` 全绿。E2E：基础三套件（smoke/multiplayer/desktop-ui）10 项双浏览器全绿；`full-run` 仍有阶段 5 已推迟到阶段 7 的走位抖动（失败点逐次不同）。
 
 **已知与边界**：
 
