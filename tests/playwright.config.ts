@@ -31,7 +31,14 @@ export default defineConfig({
       url: `${serverUrl}/healthz`,
       // FIF_E2E=1 raises the per-IP room create/join limits so repeat runs from 127.0.0.1
       // do not hit the production rate limit. Production never sets this variable.
-      env: { PORT: serverPort, FIF_E2E: "1" },
+      // CORS_ORIGINS must include this run's client origin: the server now enforces an
+      // Origin allowlist on the WebSocket handshake, and .env's pinned 5273 would reject
+      // a browser served on FIF_CLIENT_PORT. Playwright's env wins over .env.
+      env: {
+        PORT: serverPort,
+        FIF_E2E: "1",
+        CORS_ORIGINS: `${clientUrl},http://localhost:${clientPort}`
+      },
       reuseExistingServer: !process.env.CI,
       timeout: 30_000
     },

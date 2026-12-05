@@ -1,4 +1,4 @@
-import Phaser from "phaser";
+import type Phaser from "phaser";
 import {
   CHARACTER_RENDER_HEIGHT,
   CHARACTER_RENDER_WIDTH,

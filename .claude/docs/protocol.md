@@ -6,6 +6,10 @@
 - 每个事件载荷必须包含 `protocolVersion: 2`。
 - 客户端事件名由 `shared/src/protocol/client-events.ts` 的 allowlist 派生；服务端使用严格 Zod schema 校验，未知字段和非法值一律拒绝。
 - 单 Socket.IO 载荷上限 16 KiB；单条输入目标小于 2 KiB；房间请求目标小于 512 B。
+- **Origin allowlist**：`CORS_ORIGINS` 非空时，Engine.IO 的 `allowRequest` 会在 WebSocket 握手阶段校验 `Origin`，不在白名单或缺 `Origin` 一律拒绝（`cors.origin` 只覆盖轮询，不保护纯 WebSocket 握手）。白名单为空时保持宽松的本地开发默认。E2E 的 Playwright 配置会把本次客户端端口写入 `CORS_ORIGINS`，避免 `.env` 固定的 5273 拒绝其它端口。
+- **客户端 IP**：`TRUST_PROXY=1` 时按 `x-forwarded-for` 首段解析限流身份（截断 64 字符，异常回退到 socket 地址），部署在 Nginx 后必须开启，否则所有客户端共用一个限流桶。
+- **控制面限流**：`sync:ping` / `sync:resync-request` / `pause:request` / `match:restart-request` / `room:select-element` / `room:ready` / `room:leave` 共用每 IP 令牌桶（容量 30，每秒补 1）。正常节奏（5 秒一次 ping、偶发 resync）远低于阈值；`sync:resync-request` 会触发全量广播，必须限流防放大。
+- **结构化日志**：连接、建房/加入/重连/离开、协议错误、断线、房间销毁都会记录 `{ roomId, runId, playerId, eventSeq, event, ip, reason }`。字段走运行时白名单，`reconnectToken` 与完整载荷永不落日志。
 
 ## 事件目录
 
@@ -62,3 +66,10 @@
 快照包含协议版本、房间/对局/关卡尝试 ID、服务器 tick、阶段、两名玩家状态、宝石与检查点集合、出口保持 tick、输入 ack 和最后事件序号。静态平台不随快照发送，客户端按 `levelId + levelHash` 加载 shared 关卡数据。
 
 客户端只预测本地移动；危险、拾取、死亡、检查点、出口和通关只接受服务端结果。远程玩家使用约 100 ms 插值。死亡、复活、换关、传送、重连和版本不匹配时清空预测历史并请求 full-state。
+
+**乱序、重复与旧 epoch 快照**（阶段 6 加固）：
+
+- 同一 `runId + levelAttemptId` 内，`serverTick` 不递增的快照视为重复或乱序，直接丢弃，避免 ack 与预测历史回退。
+- `connectionEpoch` 小于本地已知值的快照丢弃；epoch **只在变大时更新**。若允许回退，此后客户端所有输入都会被服务端判为 `STALE_EPOCH`，连接永久卡死。
+- 迟到的旧 `game:full-state`（同 attempt 但 epoch 更小或 tick 更小）不覆盖更新的状态。
+- 重同步请求发出后，若 2 秒内没有收到可用的连续快照，允许再次发起，避免一次丢失的响应让客户端永久停止重试；缺口期间保持等待，不会每个快照都重发。

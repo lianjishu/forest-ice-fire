@@ -25,7 +25,31 @@ import {
 } from "@forest-ice-fire/shared";
 import { FixedStepScheduler } from "../game/scheduler.js";
 import { RoomError, RoomManager, type RoomEmitter } from "../rooms/room.js";
+import { resolveClientIp } from "./client-ip.js";
+import { noopLogger, type NetworkLogger } from "./logging.js";
 import { IpRateLimiter } from "./rate-limit.js";
+
+/**
+ * Control-plane events are cheap to send but some (resync) trigger a full-state
+ * broadcast, so they get their own per-IP bucket. Normal play pings every 5 s
+ * and rarely resyncs, so 30 tokens refilling at 1/s never interferes.
+ */
+export const CONTROL_BUCKET_CAPACITY = 30;
+export const CONTROL_REFILL_PER_SECOND = 1;
+
+const CONTROL_EVENTS = new Set<ClientEventName>([
+  "sync:ping",
+  "sync:resync-request",
+  "pause:request",
+  "match:restart-request",
+  "room:select-element",
+  "room:ready",
+  "room:leave"
+]);
+
+function isControlEvent(event: ClientEventName): boolean {
+  return CONTROL_EVENTS.has(event);
+}
 
 interface Session {
   playerId: string;
@@ -46,6 +70,10 @@ export interface NetworkOptions {
    * every test that does not pass this option keep the default of 1 (no change).
    */
   roomRateLimitScale?: number;
+  /** Resolve client identity from forwarded headers instead of the socket. */
+  trustProxy?: boolean;
+  /** Structured logger; defaults to a silent no-op for tests. */
+  logger?: NetworkLogger;
 }
 
 type ParsedClientEvent = {
@@ -93,6 +121,8 @@ export function installNetwork(
   options: NetworkOptions = {}
 ): () => void {
   const clock = options.clock ?? { now: () => Date.now() };
+  const trustProxy = options.trustProxy ?? false;
+  const logger = options.logger ?? noopLogger;
   // Keep production limits untouched; only the explicit E2E escape hatch scales them.
   const roomRateLimitScale =
     options.roomRateLimitScale !== undefined && options.roomRateLimitScale > 0
@@ -107,6 +137,7 @@ export function installNetwork(
   const inputLimit = new IpRateLimiter(INPUT_BUCKET_CAPACITY, MAX_INPUTS_PER_SECOND);
   const joinLimit = new IpRateLimiter(joinCapacity, joinCapacity / 60);
   const createLimit = new IpRateLimiter(createCapacity, createCapacity / 60);
+  const controlLimit = new IpRateLimiter(CONTROL_BUCKET_CAPACITY, CONTROL_REFILL_PER_SECOND);
 
   const emitter: RoomEmitter = {
     emit(event, payload, target) {
@@ -127,6 +158,11 @@ export function installNetwork(
         room.dispose();
         rooms.remove(room);
         roomOwners.delete(room.roomId);
+        logger.log("info", "room disposed", {
+          roomId: room.roomId,
+          runId: room.runId,
+          event: "room:dispose"
+        });
       }
     }
   }, options.schedulerClock);
@@ -176,9 +212,14 @@ export function installNetwork(
   }
 
   function onConnection(socket: Socket): void {
-    const ip = socket.handshake.address;
+    const ip = resolveClientIp(trustProxy, socket.handshake.headers, socket.handshake.address);
     const connections = connectionsByIp.get(ip) ?? 0;
     if (connections >= MAX_CONNECTIONS_PER_IP) {
+      logger.log("warn", "connection rejected", {
+        ip,
+        reason: "connection-rate-limit",
+        event: "connect"
+      });
       sendError(socket, "RATE_LIMITED", "Too many connections", true);
       socket.disconnect(true);
       return;
@@ -190,6 +231,7 @@ export function installNetwork(
       schemaErrors: 0,
       schemaErrorWindowStartedAt: clock.now()
     });
+    logger.log("info", "connection accepted", { ip, event: "connect" });
     socket.emit(
       "protocol:hello",
       parseServerEvent("protocol:hello", {
@@ -244,6 +286,10 @@ export function installNetwork(
           }
           sendError(socket, "INVALID_PAYLOAD", "Payload failed validation");
           return;
+        }
+
+        if (isControlEvent(request.event) && !controlLimit.check(ip, now).allowed) {
+          throw new RoomError("RATE_LIMITED", "Control request rate limit exceeded", true);
         }
 
         if (request.event === "sync:ping") {
@@ -306,10 +352,29 @@ export function installNetwork(
           if (!reconnecting) room.sendCredentials(socket.id, member.playerId);
           if (room.isActive && !reconnecting) room.sendFullState("join");
           room.broadcastState();
+          const joinMessage = reconnecting
+            ? "room reconnected"
+            : request.event === "room:create"
+              ? "room created"
+              : "room joined";
+          logger.log("info", joinMessage, {
+            roomId: room.roomId,
+            runId: room.runId,
+            playerId: member.playerId,
+            ip,
+            event: request.event
+          });
           return;
         }
 
         if (request.event === "room:leave") {
+          const leaving = sessions.get(socket.id);
+          logger.log("info", "room left", {
+            roomId: leaving?.roomId ?? undefined,
+            playerId: leaving?.playerId,
+            ip,
+            event: request.event
+          });
           leaveRoom(socket);
           return;
         }
@@ -343,6 +408,15 @@ export function installNetwork(
             break;
         }
       } catch (error) {
+        const code = error instanceof RoomError ? error.code : "INVALID_PAYLOAD";
+        const session = sessions.get(socket.id);
+        logger.log("warn", "protocol error", {
+          roomId: session?.roomId ?? undefined,
+          playerId: session?.playerId,
+          event: event,
+          ip,
+          reason: code
+        });
         if (error instanceof RoomError) {
           sendError(socket, error.code, ERROR_MESSAGES[error.code], error.retryable);
         } else {
@@ -351,13 +425,22 @@ export function installNetwork(
       }
     });
 
-    socket.on("disconnect", () => {
+    socket.on("disconnect", (reason: string) => {
       sessions.delete(socket.id);
       const remaining = (connectionsByIp.get(ip) ?? 1) - 1;
       if (remaining <= 0) connectionsByIp.delete(ip);
       else connectionsByIp.set(ip, remaining);
       for (const candidate of rooms.rooms.values()) {
         if (candidate.orderedMembers.some((member) => member.socketId === socket.id)) {
+          const member = candidate.orderedMembers.find((m) => m.socketId === socket.id);
+          logger.log("info", "disconnected", {
+            roomId: candidate.roomId,
+            runId: candidate.runId,
+            playerId: member?.playerId,
+            ip,
+            event: "disconnect",
+            reason
+          });
           candidate.disconnect(socket.id);
           break;
         }

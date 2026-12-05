@@ -647,6 +647,44 @@ pnpm test:e2e
 
 路线标定注意：路线参数互相耦合（改一处 walk 会连锁改变后续所有跳跃落点），**必须整体求解并迭代到收敛**，逐点贪心会互相破坏——详见交接文档 4.5 节。
 
+### 阶段 5 验收结果（2026-12-04）
+
+**基础 E2E 连续 3 轮全绿**，chromium + firefox 双浏览器，每轮 10 项：
+
+```
+轮次 1: 10 passed (55.6s)
+轮次 2: 10 passed (53.8s)
+轮次 3: 10 passed (52.7s)
+```
+
+覆盖 `smoke.spec.ts`（大厅与连接）、`multiplayer.spec.ts`（建房/加入/移动/暂停/重连）、`desktop-ui.spec.ts`（双分辨率 HUD 与焦点管理）。
+
+**完整三关通关 `full-run.spec.ts` 仍不稳定**（2 次运行 2 次失败，失败点不同）：
+
+- 第 1 次：冰角色在 `forest-step-2` 走位时滑落，`resting (898.2, 591.3)`，超出平台右缘 896；
+- 第 2 次：15 秒内未进入 `level-cleared`。
+
+**判定为既有问题，与 2026-12-03/04 的美术与网络改动无关**：
+
+| 证据 | 结论 |
+| --- | --- |
+| 路线数据提交 `0284ac7` 早于美术提交 `e488fa0` | 非本轮引入 |
+| `tests/verify-routes.test.ts` 7/7 通过 | 路线数据在离线模型下数学正确 |
+| 两次失败点不同 | 运行时时序抖动，非确定性缺陷 |
+
+根因是走位余量不足：`forest-step-2` 为 x 736–896 的单向平台，路线要求站到 x=860 起跳，距右缘仅 14 px，而 `standAt` 闭环有 ±20 px 抖动。
+
+**决策（用户确认，2026-12-04）**：阶段 5 以基础 E2E 三轮全绿为退出依据；`full-run` 的路线余量修复留到阶段 7 的自动化测试与性能验收一并处理。
+
+**本轮质量门禁**：
+
+```
+pnpm typecheck    ✅
+pnpm lint         ✅
+pnpm format:check ✅
+pnpm test         ✅ 305 项（38 个文件）
+```
+
 ### 阶段 6：同步、安全与稳定性加固
 
 - 处理快照乱序、重复、过期、`runId`/`levelAttemptId` 变化和 eventSeq 缺口。
@@ -658,6 +696,23 @@ pnpm test:e2e
 关键文件：`server/src/net/`、`server/src/game/snapshot.ts`、`server/src/reconnect.ts`、`client/src/net/prediction.ts`、`client/src/net/correction.ts`、`client/src/net/interpolation.ts`、`client/src/net/resync.ts`、`tests/security/`、`tests/network/`。
 
 退出：3% 丢包、80 ms 抖动下无穿墙、重复死亡或错误通关；1 秒断网 3 秒内恢复；超大载荷、伪造位置和旧 epoch 输入被拒绝；卡顿不会无限追帧。
+
+#### 阶段 6 实施进展（2026-12-04）
+
+**已实现**：
+
+- 客户端快照/epoch/attempt 同步加固（`client/src/app/runtime.ts`）：丢弃旧 epoch、重复和乱序快照，epoch 只增不减；迟到旧 full-state 不覆盖；resync 2 秒超时后允许重发。修复了「旧 epoch 快照把 epoch 回退 → 所有输入被判 STALE_EPOCH 永久卡死」。
+- 服务端边界加固（`server/src/app.ts`、`server/src/net/`）：Engine.IO `allowRequest` Origin allowlist（纯 WebSocket 握手不再可被任意来源连接）；`TRUST_PROXY` 下的 `x-forwarded-for` 客户端 IP；控制面令牌桶（防 resync 放大）；结构化关联日志（运行时字段白名单，永不记录 token 与完整载荷）。
+- 确定性弱网测试（`tests/network/`）：真实 `Room` 在模拟时间上驱动，seeded 丢包/重复/重排/抖动通道，逐 tick 断言无穿墙、每次危险接触恰好一次死亡、通关前置条件成立；1 秒断线 3 秒内恢复 full-state 并恢复。
+- 恶意载荷与重放测试（`tests/security/`）：原型污染、类型滥用、超大/深层嵌套、重复帧重放、旧 epoch 重放、伪造位置/死亡/通关、300 帧模糊循环。
+
+**测试结果**：`pnpm test` 358 项全绿（49 文件）；`typecheck` / `lint` / `format:check` 全绿。E2E：基础三套件（smoke/multiplayer/desktop-ui）10 项双浏览器全绿；`full-run` 仍有阶段 5 已推迟到阶段 7 的走位抖动（失败点逐次不同）。
+
+**已知与边界**：
+
+- 超过 16 KiB 的帧由 Engine.IO 在传输层断开（`transport close`），不会返回 `PAYLOAD_TOO_LARGE`；2–16 KiB 区间仍由处理器字节校验拦截。深层嵌套帧由 `JSON.parse` 拒绝，进程存活。
+- 阶段 6 的弱网验证使用确定性模型（模拟通道），真实 CDP 丢包与 100 房间压测留待阶段 7。
+- 该 worktree 最初从 `main`（`7cbf669`）创建，缺整个阶段 5；已合并 `dev` 修正基线。
 
 ### 阶段 7：自动化测试与性能验收
 
