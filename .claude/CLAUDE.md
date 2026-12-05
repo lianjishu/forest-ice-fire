@@ -15,7 +15,6 @@ Session handoffs live in `.claude/docs/`, newest first. When one exists for the 
 | `.claude/docs/session-handoff-2026-12-04-phase6-sync-security.md` | Phase 6 complete: epoch/duplicate-snapshot sync fixes, origin allowlist, trust-proxy IP, control-message limits, structured redacted logging, deterministic weak-network and hostile-payload tests |
 | `.claude/docs/session-handoff-2026-12-04-phase5-complete.md` | Phase 5 complete: three client-sync bugs fixed (gems, checkpoints, countdown), render integration tests added, basic E2E green 3x |
 | `.claude/docs/session-handoff-2026-12-04-art-pass.md` | Kenney art for all three levels; character size and camera fixes |
-| `.claude/docs/session-handoff-2026-12-04-art-pass.md` | All three levels have Kenney art; character size and camera fixes; remaining work is E2E repeat stability |
 | `.claude/docs/art-assets-research.md` | CC0 asset selection for the three levels, sources, and rendering pitfalls |
 | `.claude/docs/session-handoff-2026-12-03-standing-takeoff.md` | Standing-takeoff routes: all three levels pass in the browser; remaining work is repeat-run stability |
 | `.claude/docs/session-handoff-2026-12-03-route-calibration.md` | Offline verifier and closed-loop jump (done); superseded failure-recovery analysis |
