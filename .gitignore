@@ -45,6 +45,8 @@ test-results/
 
 # Local AI tool state
 .superpowers/
+.claude/worktrees/
+.claude/cloud-flare-quick-tunnel/
 .claude/settings.local.json
 .claude/local/
 .claude/cache/
