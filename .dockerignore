@@ -1,0 +1,30 @@
+# Keep the build context small and reproducible.
+.git
+.gitignore
+.gitattributes
+node_modules
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/coverage
+**/playwright-report
+**/test-results
+
+# Local tooling and agent state never belong in an image.
+.claude
+.superpowers
+.tmp
+.stepcode
+
+# Local environment files: production values are supplied by compose env_file,
+# never baked into an image. The example file is documentation only.
+.env
+.env.*
+!.env.example
+deploy/.env.production.example
+
+# Docs and editor config do not affect the build.
+README.md
+*.md
+.vscode
+.idea
