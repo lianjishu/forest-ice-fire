@@ -25,7 +25,13 @@
 import type { Element, Level } from "@forest-ice-fire/shared";
 import { OfflineSession, type TransportOptions } from "./route-sim.js";
 import type { RouteSegment } from "./e2e/fixtures/full-run-routes.js";
-import { runDrop, runJump, walkTo } from "./e2e/fixtures/route-policy.js";
+import {
+  resetRoutePolicyState,
+  runDrop,
+  runJump,
+  standAt,
+  standOnExit
+} from "./e2e/fixtures/route-policy.js";
 
 /**
  * The route data is the single source of truth: the verifier and the browser driver both run
@@ -81,6 +87,7 @@ export async function evaluateRoute(
   steps: RouteStep[],
   transport?: TransportOptions
 ): Promise<RouteEvaluation> {
+  resetRoutePolicyState();
   const session = new OfflineSession(level.id, element, transport);
   session.start();
 
@@ -128,7 +135,17 @@ export async function evaluateRoute(
       // failing in the browser - which is exactly the failure mode this verifier exists to
       // prevent.
       if (step.kind === "walk") {
-        await walkTo(session, step.target, step.dir);
+        if (index === steps.length - 1) {
+          await standOnExit(session, step.target, step.dir);
+        } else {
+          await standAt(
+            session,
+            step.target,
+            `segment ${index} walk`,
+            step.landing,
+            step.gemId ? 8 : 24
+          );
+        }
       } else if (step.kind === "jump") {
         // The launch platform is the previous segment's landing, so the line-up walk can be
         // kept on it.

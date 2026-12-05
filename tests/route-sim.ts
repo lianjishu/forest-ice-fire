@@ -225,6 +225,20 @@ export class OfflineSession implements RouteWorld {
     return this.world.snapshot.exitHoldTicks[this.localIndex] ?? 0;
   }
 
+  /**
+   * Worst-case post-release slide for the offline transport, in pixels.
+   *
+   * The release is issued at `tickCount` and arrives after `inputDelayTicks`; measured traces
+   * slide ~6 px at the loopback envelope and a few pixels more at the widest one. Deriving it
+   * from the transport keeps the edge clamp as tight as the transport allows - the solved hops
+   * need that reach, and a browser-sized bound would pull releases so far back that the deeper
+   * gem pickups fall short.
+   */
+  get slideBound(): number {
+    const ticks = this.transport.inputDelayTicks + this.transport.snapshotDelayTicks + 1;
+    return Math.max(6, Math.ceil(ticks * 4));
+  }
+
   get collectedGemIds(): readonly string[] {
     return this.world.snapshot.collectedGemIds;
   }

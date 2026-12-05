@@ -7,7 +7,8 @@ describe("loadServerConfig", () => {
       host: "127.0.0.1",
       port: 3000,
       corsOrigins: [],
-      logLevel: "info"
+      logLevel: "info",
+      trustProxy: false
     });
   });
 
@@ -18,6 +19,16 @@ describe("loadServerConfig", () => {
         CORS_ORIGINS: "http://127.0.0.1:5173, http://localhost:5173"
       }).corsOrigins
     ).toEqual(["http://127.0.0.1:5173", "http://localhost:5173"]);
+  });
+
+  it("parses TRUST_PROXY truthy values only", () => {
+    expect(loadServerConfig({ TRUST_PROXY: "1" }).trustProxy).toBe(true);
+    expect(loadServerConfig({ TRUST_PROXY: "true" }).trustProxy).toBe(true);
+    expect(loadServerConfig({ TRUST_PROXY: " TRUE " }).trustProxy).toBe(true);
+    expect(loadServerConfig({ TRUST_PROXY: "0" }).trustProxy).toBe(false);
+    expect(loadServerConfig({ TRUST_PROXY: "false" }).trustProxy).toBe(false);
+    expect(loadServerConfig({ TRUST_PROXY: "yes" }).trustProxy).toBe(false);
+    expect(loadServerConfig({}).trustProxy).toBe(false);
   });
 
   it("rejects invalid ports", () => {

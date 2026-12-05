@@ -12,6 +12,7 @@ function snapshot(tick: number, x: number): GameSnapshot {
     levelHash: "a".repeat(16),
     serverTick: tick,
     phase: "playing",
+    countdownTicks: 0,
     players: [
       {
         playerId: "p2",

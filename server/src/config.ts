@@ -3,6 +3,11 @@ export interface ServerConfig {
   port: number;
   corsOrigins: string[];
   logLevel: "silent" | "error" | "warn" | "info" | "debug" | "trace" | "fatal";
+  /**
+   * When true, rate limits and logs key off the first `x-forwarded-for` entry
+   * instead of the direct socket address. Enable only behind a trusted proxy.
+   */
+  trustProxy: boolean;
 }
 
 function parseCsv(value: string | undefined): string[] {
@@ -37,6 +42,12 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     host: env.HOST ?? "127.0.0.1",
     port,
     corsOrigins: parseCsv(env.CORS_ORIGINS),
-    logLevel
+    logLevel,
+    trustProxy: parseBoolean(env.TRUST_PROXY)
   };
+}
+
+function parseBoolean(value: string | undefined): boolean {
+  const normalized = value?.trim().toLowerCase();
+  return normalized === "1" || normalized === "true";
 }

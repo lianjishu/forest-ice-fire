@@ -26,6 +26,9 @@ import { ResyncController } from "../net/resync";
 import { interpolateRemote } from "../net/interpolation";
 import { toRenderPixel, type RenderFrame } from "../view/render-state";
 
+/** How long to wait for a resync reply before allowing another request. */
+const RESYNC_TIMEOUT_MS = 2_000;
+
 export interface RuntimeConnection {
   emit<K extends ClientEventName>(event: K, payload: ClientEventPayloads[K]): void;
 }
@@ -74,6 +77,7 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
   let smoothing = { x: 0, y: 0 };
   let softUntil = 0;
   let waitingForFullState = false;
+  let resyncRequestedAt = 0;
 
   const resetHistory = (): void => {
     buffer.clear();
@@ -84,10 +88,28 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
   };
   const resync = new ResyncController((request) => {
     const roomId = deps.store.getState().room?.roomId ?? deps.store.getState().snapshot?.roomId;
-    if (!roomId || waitingForFullState) return;
+    if (!roomId) return;
+    if (waitingForFullState && now() - resyncRequestedAt < RESYNC_TIMEOUT_MS) return;
     waitingForFullState = true;
+    resyncRequestedAt = now();
     deps.connection.emit("sync:resync-request", { ...request, roomId });
   }, resetHistory);
+
+  /**
+   * 旧连接 epoch 的快照必须丢弃：把 epoch 回退会让此后所有输入都被服务端判为
+   * STALE_EPOCH，客户端永久卡死。同一 attempt 内 tick 不递增的快照是重复或乱序，
+   * 直接忽略，避免 ack 与预测历史回退。
+   */
+  function isStaleSnapshot(snapshot: GameSnapshot): boolean {
+    if (!lastSnapshot) return false;
+    if (
+      snapshot.runId !== lastSnapshot.runId ||
+      snapshot.levelAttemptId !== lastSnapshot.levelAttemptId
+    ) {
+      return false;
+    }
+    return snapshot.serverTick <= lastSnapshot.serverTick;
+  }
 
   function localPlayer(snapshot: GameSnapshot): SnapshotPlayer | undefined {
     return snapshot.players.find((player) => player.playerId === localId);
@@ -121,10 +143,21 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
   function applyFullState(fullState: GameFullState): void {
     const previous = lastSnapshot;
     const local = localPlayer(fullState);
+    if (
+      previous &&
+      local &&
+      previous.runId === fullState.runId &&
+      previous.levelAttemptId === fullState.levelAttemptId &&
+      (local.connectionEpoch < epoch || fullState.serverTick < previous.serverTick)
+    ) {
+      // 迟到的旧 full-state：不覆盖更新的状态。
+      return;
+    }
     const identityChanged =
       previous &&
       (previous.runId !== fullState.runId || previous.levelAttemptId !== fullState.levelAttemptId);
-    const epochChanged = local?.connectionEpoch !== epoch;
+    const epochChanged = local !== undefined && local.connectionEpoch > epoch;
+    waitingForFullState = false;
     resetHistory();
     if (local && epochChanged) {
       epoch = local.connectionEpoch;
@@ -156,17 +189,21 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
     const previous = lastSnapshot;
     const local = localPlayer(snapshot);
     if (!local) return;
+    // 迟到/重复/旧 epoch 的快照一律丢弃：否则会把已确认的输入序号、预测历史和
+    // connectionEpoch 回退，之后客户端所有输入都会被服务端判为 STALE_EPOCH。
+    if (isStaleSnapshot(snapshot)) return;
+    if (local.connectionEpoch < epoch) return;
     const identityChanged =
       previous &&
       (previous.runId !== snapshot.runId || previous.levelAttemptId !== snapshot.levelAttemptId);
     const hard =
       identityChanged ||
-      local.connectionEpoch !== epoch ||
+      local.connectionEpoch > epoch ||
       !local.alive ||
       (previous &&
         (!localPlayer(previous)?.alive || local.deaths > (localPlayer(previous)?.deaths ?? 0))) ||
       (previous?.phase === "paused" && snapshot.phase === "playing");
-    if (local.connectionEpoch !== epoch) {
+    if (local.connectionEpoch > epoch) {
       epoch = local.connectionEpoch;
       deps.sender.resetConnectionEpoch(epoch);
     }
@@ -176,6 +213,9 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
       resync.request(resyncReasonFor(snapshot, lastEventSeq));
       return;
     }
+    // 收到连续快照即说明数据链路已恢复，解除重同步等待；否则一次丢失的 full-state
+    // 会让客户端永久不再发起重同步。缺口期间保持等待，避免每个快照都重发请求。
+    waitingForFullState = false;
     lastEventSeq = Math.max(lastEventSeq, snapshot.lastEventSeq);
     if (snapshot.phase === "paused") clock.pause(snapshot.serverTick);
     else if (previous?.phase === "paused") clock.anchor(snapshot.serverTick, now());

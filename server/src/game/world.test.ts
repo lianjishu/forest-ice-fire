@@ -122,6 +122,16 @@ describe("AuthoritativeWorld", () => {
     expect(world.snapshot.players[0]?.vx).toBeCloseTo(-220, 0);
   });
 
+  it("exposes the remaining countdown ticks in every snapshot", () => {
+    const world = makeWorld();
+    world.start(0);
+    expect(world.snapshot).toMatchObject({ phase: "countdown", countdownTicks: 180 });
+    advance(world, 60);
+    expect(world.snapshot.countdownTicks).toBe(120);
+    advance(world, 120);
+    expect(world.snapshot).toMatchObject({ phase: "playing", countdownTicks: 0 });
+  });
+
   it("produces identical snapshots for identical input and serializes full state", () => {
     const first = makeWorld();
     const second = makeWorld();

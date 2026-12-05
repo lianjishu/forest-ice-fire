@@ -12,7 +12,10 @@ export default tseslint.config(
       "**/playwright-report/**",
       "**/test-results/**",
       "**/*.tsbuildinfo",
-      ".claude/skills/**"
+      ".claude/skills/**",
+      // Local-only scratch projects and agent worktrees; not part of the workspace sources.
+      ".claude/worktrees/**",
+      ".claude/cloud-flare-quick-tunnel/**"
     ]
   },
   js.configs.recommended,

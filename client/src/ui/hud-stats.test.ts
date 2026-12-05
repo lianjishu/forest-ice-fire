@@ -49,6 +49,7 @@ function snapshot(collectedGemIds: string[], deaths: [number, number] = [2, 5]):
     levelHash: "a".repeat(64),
     serverTick: 120,
     phase: "playing",
+    countdownTicks: 0,
     players: [
       {
         playerId: "p1",
