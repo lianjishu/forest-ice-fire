@@ -54,6 +54,15 @@ export interface RouteWorld {
   readonly deaths: number;
   /** Authoritative exit hold ticks for the local player. */
   readonly exitHoldTicks: number;
+  /**
+   * Worst-case distance the body travels after the direction key is released, in pixels.
+   *
+   * The policy keeps a walk's release point this far from a platform edge, so even the worst
+   * slide cannot carry the body off. It is a property of the *transport*, not the route: the
+   * offline replica's inputs arrive within a few ticks (a handful of pixels), while the
+   * browser's round trip plus animation-frame quantisation slides the body 40-50 px.
+   */
+  readonly slideBound: number;
 
   press(key: RouteControlKey): Promise<void>;
   release(key: RouteControlKey): Promise<void>;
@@ -163,7 +172,7 @@ function landingAim(zone: LandingZone, preferred: number): number {
 }
 
 /**
- * The rightward release slide last observed, in pixels.
+ * Release slides last observed in each direction, in pixels.
  *
  * A released character keeps moving until the "no direction" input reaches the server, so it
  * comes to rest a little past the release threshold. The distance is the input latency times the
@@ -172,7 +181,35 @@ function landingAim(zone: LandingZone, preferred: number): number {
  * corrects the prediction from what actually happened. Module state is fine: one driver (browser
  * or offline) runs one route at a time.
  */
-let measuredSlide = 6;
+const measuredSlides: Record<RouteDirection, number> = { 1: 6, "-1": 6 };
+
+export function resetRoutePolicyState(): void {
+  measuredSlides[1] = 6;
+  measuredSlides[-1] = 6;
+}
+
+async function moveAndMeasure(
+  world: RouteWorld,
+  dir: RouteDirection,
+  release: number,
+  source: LandingZone | undefined,
+  context: string
+): Promise<void> {
+  const key = directionKey(dir);
+  await world.press(key);
+  await world.waitForPredictedX(release, dir);
+  await world.release(key);
+  await world.waitForRest();
+  await world.waitForSynced();
+  const slide = dir === 1 ? world.authoritativeX - release : release - world.authoritativeX;
+  measuredSlides[dir] = Math.max(0, slide);
+  if (source && Math.abs(world.authoritativeY - (source.top - BODY_HEIGHT)) >= 0.6) {
+    throw new Error(
+      `${context}: walked off ${source.platform} ` +
+        `(resting (${world.authoritativeX.toFixed(1)},${world.authoritativeY.toFixed(1)}))`
+    );
+  }
+}
 
 /**
  * Walk to `targetX` and come to rest there, closing the loop on the *authoritative* x.
@@ -202,79 +239,61 @@ export async function standAt(
   world: RouteWorld,
   targetX: number,
   context: string,
-  source?: LandingZone
+  source?: LandingZone,
+  tolerance = 32
 ): Promise<void> {
-  const TOLERANCE = 8;
-  /** Upper bound on how far a release slides, for keeping the walk on the platform. */
-  const SLIDE_BOUND = 24;
-  /**
-   * The resting body must stay *fully* on the platform for every step, including the step-back
-   * walk.
-   *
-   * A body is only supported while part of it overlaps the platform, but a walk released near an
-   * edge keeps sliding after the release reaches the server. If the release point leaves only a
-   * pixel or two of overlap, that slide carries the body past the edge and it drops to the ground
-   * below the platform - where the jump can no longer reach the ledge. Keeping the whole body
-   * inside, with a margin, means no walk can fall off either side.
-   */
-  const leftLimit = source ? source.minX + 4 : Number.NEGATIVE_INFINITY;
-  const rightLimit = source ? source.maxX - BODY_WIDTH - 4 : Number.POSITIVE_INFINITY;
-  // The release point is pulled back by the slide so the *resting* body lands on the target; the
-  // limits above bound where that resting body may be.
-  const clampRelease = (release: number): number =>
-    Math.min(Math.max(release, leftLimit), Math.max(rightLimit, leftLimit));
+  const SLIDE_BOUND = world.slideBound;
+  // A body is supported while any part overlaps the platform. Keep a small margin under the
+  // body without forcing the whole body to fit; the browser can slide 40-50 px after release.
+  const leftLimit = source ? source.minX - BODY_WIDTH + 4 : Number.NEGATIVE_INFINITY;
+  const rightLimit = source ? source.maxX - 4 : Number.POSITIVE_INFINITY;
+  const clamp = (value: number): number =>
+    Math.min(Math.max(value, leftLimit), Math.max(rightLimit, leftLimit));
 
   let bestX = world.authoritativeX;
   let bestError = Math.abs(bestX - targetX);
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    if (bestError <= TOLERANCE) {
-      if (Math.abs(world.authoritativeX - targetX) > TOLERANCE) {
-        await walkTo(world, bestX, targetX >= world.authoritativeX ? 1 : -1);
-      }
-      return;
-    }
-    const slide = Math.min(measuredSlide, SLIDE_BOUND);
-    let release = clampRelease(targetX - slide);
-    // If the body is already at or past the release point, step back first - far enough that the
-    // following rightward walk can stop at the release point instead of running past it again.
-    // The step-back target is itself clamped inside the platform, so it can never walk off the
-    // left edge.
-    if (world.authoritativeX >= release) {
-      const backTo = clampRelease(release - (slide + 20));
-      if (backTo < world.authoritativeX - 1) {
-        await world.press("left");
-        await world.waitForPredictedX(backTo, -1);
-        await world.release("left");
-        await world.waitForRest();
-        await world.waitForSynced();
-        release = clampRelease(targetX - slide);
-      }
-    }
-    await world.press("right");
-    await world.waitForPredictedX(release, 1);
-    await world.release("right");
-    await world.waitForRest();
-    await world.waitForSynced();
-    if (process.env.FIF_ROUTE_LOG === "1") {
-      console.log(
-        `      standAt ${context} attempt ${attempt}: target=${targetX.toFixed(1)} release=${release.toFixed(1)} ` +
-          `auth=${world.authoritativeX.toFixed(1)} pred=${world.predictedX.toFixed(1)}`
-      );
-    }
-    if (source && Math.abs(world.authoritativeY - (source.top - BODY_HEIGHT)) >= 0.6) {
-      throw new Error(
-        `${context}: walked off ${source.platform} while lining up ` +
-          `(resting (${world.authoritativeX.toFixed(1)},${world.authoritativeY.toFixed(1)}))`
-      );
-    }
-    measuredSlide = Math.max(0, world.authoritativeX - release);
-    const error = Math.abs(world.authoritativeX - targetX);
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const before = world.authoritativeX;
+    const error = Math.abs(before - targetX);
+    if (error <= tolerance) return;
     if (error < bestError) {
       bestError = error;
-      bestX = world.authoritativeX;
+      bestX = before;
     }
+
+    const dir: RouteDirection = before < targetX ? 1 : -1;
+    const slide = Math.min(measuredSlides[dir], SLIDE_BOUND);
+    let release = dir === 1 ? targetX - slide : targetX + slide;
+    if (source) {
+      // Clamp with the worst-case slide, not the measured one: an estimate that is even slightly
+      // low leaves the body free to slide off the edge, and a body below the platform can never
+      // recover because the jump no longer reaches the ledge.
+      if (dir === 1) release = Math.min(release, rightLimit - SLIDE_BOUND);
+      else release = Math.max(release, leftLimit + SLIDE_BOUND);
+      release = clamp(release);
+    }
+    // If the compensated release is already behind the body, the body is within one slide of
+    // the target. Tap one pixel in the travel direction and let the measured slide finish the
+    // crossing instead of oscillating around the target.
+    if (dir === 1 ? release <= before + 1 : release >= before - 1) {
+      release = before + dir;
+    }
+
+    await moveAndMeasure(world, dir, release, source, context);
+    const after = world.authoritativeX;
+    const crossed =
+      dir === 1 ? before <= targetX && after >= targetX : before >= targetX && after <= targetX;
+    if (process.env.FIF_ROUTE_LOG === "1") {
+      console.log(
+        `      standAt ${context} attempt ${attempt}: dir=${dir} target=${targetX.toFixed(1)} release=${release.toFixed(1)} ` +
+          `auth=${after.toFixed(1)} pred=${world.predictedX.toFixed(1)} crossed=${crossed}`
+      );
+    }
+    // Walks only need to cross the waypoint (for gems and the next jump); insisting on an exact
+    // resting x fights the quantised keyboard-to-server timing and causes far larger oscillations.
+    if (crossed || Math.abs(after - targetX) <= tolerance) return;
   }
-  if (bestError <= TOLERANCE * 2) return;
+  if (bestError <= tolerance * 2) return;
   throw new Error(
     `${context}: could not stand at ${targetX.toFixed(1)} (closest ${bestX.toFixed(1)}, ${bestError.toFixed(1)} px off)`
   );
@@ -332,7 +351,7 @@ export async function runJump(
     const startedAlive = world.alive;
     // Re-establish the takeoff position *every* attempt, so the takeoff x is the same no matter
     // where the previous segment happened to stop.
-    await standAt(world, segment.trigger + triggerOffset, `${context} takeoff`, segment.source);
+    await standAt(world, segment.trigger + triggerOffset, `${context} takeoff`, segment.source, 16);
 
     // Jump and direction are pressed back to back from a standstill, and nothing is awaited in
     // between: the jump press is what leaves the ground at exactly the takeoff x, and the
@@ -448,24 +467,30 @@ export async function standOnExit(
   // self-describing and the call sites stay symmetric.
   _dir: RouteDirection
 ): Promise<void> {
-  // The exit is a narrow rect on the ground, and the character reaches it from either side
-  // depending on where the preceding drop left it, so the approach direction is chosen from
-  // where it actually stands rather than from the route's nominal direction.
-  let release = target;
+  const context = `exit ${target.toFixed(1)}`;
+  const bound = world.slideBound;
   for (let attempt = 0; attempt < 6; attempt += 1) {
-    const approachDir: RouteDirection = world.authoritativeX < release ? 1 : -1;
-    const approachKey = directionKey(approachDir);
-    await world.press(approachKey);
-    await world.waitForPredictedX(release, approachDir);
-    await world.release(approachKey);
-    await world.waitForRest();
-    await world.waitForSynced();
+    const slide = Math.min(measuredSlides[1], bound);
+    let release = target - slide;
+    if (world.authoritativeX >= release) {
+      // Stage left with enough room for the leftward slide, then approach from the left again.
+      const backTo = Math.min(world.authoritativeX - 1, release - 40 + bound);
+      await moveAndMeasure(world, -1, backTo, undefined, context);
+      release = target - Math.min(measuredSlides[1], bound);
+    }
+    await moveAndMeasure(world, 1, release, undefined, context);
+    if (process.env.FIF_ROUTE_LOG === "1") {
+      console.log(
+        `      standOnExit attempt ${attempt}: target=${target.toFixed(1)} release=${release.toFixed(1)} ` +
+          `auth=${world.authoritativeX.toFixed(1)} hold=${world.exitHoldTicks}`
+      );
+    }
     if (await world.waitForExitHold()) return;
-    // Correct the release point by the error actually observed: a release that stopped short
-    // has to be issued later, one that overshot earlier. (Subtracting the slide here instead
-    // of the error is what made an earlier version walk steadily further past the exit.)
-    release += release - world.authoritativeX;
   }
+  throw new Error(
+    `could not stand on exit at ${target.toFixed(1)} ` +
+      `(resting (${world.authoritativeX.toFixed(1)},${world.authoritativeY.toFixed(1)}), hold=${world.exitHoldTicks})`
+  );
 }
 
 /** Assert that the character rests on `landing`. */

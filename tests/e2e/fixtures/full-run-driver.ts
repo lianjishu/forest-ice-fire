@@ -3,10 +3,11 @@ import {
   BODY_HEIGHT,
   BODY_WIDTH,
   expectOnLandingZone,
+  resetRoutePolicyState,
   runDrop,
   runJump,
+  standAt,
   standOnExit,
-  walkTo,
   type LandingZone,
   type RouteControlKey,
   type RouteDirection,
@@ -215,6 +216,14 @@ class BrowserRouteWorld implements RouteWorld {
     return this.view.exitHoldTicks[this.view.localIndex] ?? 0;
   }
 
+  /**
+   * A browser release travels through Playwright, the page's input sampler, the 30 Hz sender,
+   * the socket and the server tick before it is applied, plus animation-frame quantisation.
+   * Measured runs slide 42-47 px, so the policy keeps every release at least this far from a
+   * platform edge.
+   */
+  readonly slideBound = 64;
+
   async refresh(): Promise<LocalView> {
     this.view = await requireView(this.page);
     return this.view;
@@ -352,6 +361,7 @@ export async function driveRoute(
   segments: readonly RouteSegment[],
   label: string
 ): Promise<void> {
+  resetRoutePolicyState();
   const world = new BrowserRouteWorld(page);
   // Reset the page-side airborne latch before every run.
   await page.evaluate(() => {
@@ -370,7 +380,7 @@ export async function driveRoute(
       if (isFinal) {
         await standOnExit(world, segment.target, segment.dir);
       } else {
-        await walkTo(world, segment.target, segment.dir);
+        await standAt(world, segment.target, context, segment.landing, segment.gemId ? 8 : 24);
       }
     } else if (segment.kind === "jump") {
       // The launch platform is the previous segment's landing, so the line-up walk stays on it.
