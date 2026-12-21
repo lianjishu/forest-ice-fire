@@ -33,6 +33,8 @@ in Blender from the Kenney Animated Characters rig and skins (`skaterMaleA` for 
 of 256x320 px frames with a transparent background; the matching `.json` holds the frame count,
 fps and body alignment. The clothes were tinted towards the element colour at render time, so
 no recolouring happens in the browser for these. They are derived CC0 work, same licence.
+The Blender source project that renders these strips is kept at `assets/blender/characters-3d.blend`
+(tracked with Git LFS), so the sprites can be regenerated if the rig or tint changes.
 
 We downloaded these from the mirror `ETdoFresh/kenney.nl` because kenney.nl returns HTTP 403
 to scripted clients. The licence text is reproduced below.
