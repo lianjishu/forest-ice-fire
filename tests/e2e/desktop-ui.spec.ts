@@ -105,8 +105,8 @@ test("completed result renders ordered player rows and traps desktop dialog focu
         roomCode: "ABC234",
         reconnectCountdownMs: null,
         players: [
-          { playerId: "p2", displayName: "Guest", element: "ice" },
-          { playerId: "p1", displayName: "Host", element: "fire" }
+          { playerId: "p2", displayName: "Guest", element: "ice", character: "ice-kenney" },
+          { playerId: "p1", displayName: "Host", element: "fire", character: "fire-kenney" }
         ]
       },
       localPlayerId: "p1",
@@ -129,7 +129,7 @@ test("completed result renders ordered player rows and traps desktop dialog focu
     const commands = {
       createRoom() {},
       joinRoom() {},
-      selectElement() {},
+      selectCharacter() {},
       setReady() {},
       leaveRoom() {},
       togglePause() {},

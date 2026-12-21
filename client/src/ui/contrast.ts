@@ -40,7 +40,16 @@ export const TEXT_SURFACE_PAIRS: readonly TextSurfacePair[] = [
   { name: "unselected element on bright gradient", foreground: "#8ba99a", background: "#1c4032" },
   { name: "player seat detail on bright gradient", foreground: "#809c8e", background: "#122820" },
   { name: "dialog hint on bright backdrop", foreground: "#8ba99a", background: "#1a211f" },
-  { name: "ice element", foreground: "#b9e8ff", background: "#193947" }
+  { name: "ice element", foreground: "#b9e8ff", background: "#193947" },
+  { name: "character name", foreground: "#f4f3e8", background: "#10221b" },
+  { name: "character status", foreground: "#91a89e", background: "#10221b" },
+  { name: "character fire name", foreground: "#ffb282", background: "#10221b" },
+  { name: "character ice name", foreground: "#b9e8ff", background: "#10221b" },
+  { name: "character selected name", foreground: "#f6d9a4", background: "#182a20" },
+  { name: "character opponent status", foreground: "#e6bc74", background: "#10221b" },
+  { name: "character disabled name", foreground: "#a9bdb2", background: "#0c1a15" },
+  { name: "character disabled status", foreground: "#91a89e", background: "#0c1a15" },
+  { name: "character disabled opponent status", foreground: "#d8b878", background: "#0c1a15" }
 ];
 
 function parseHexChannel(channel: string): number {

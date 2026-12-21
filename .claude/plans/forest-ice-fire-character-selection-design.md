@@ -1,6 +1,6 @@
 # 选角功能设计（Character Selection）
 
-> 状态：设计定稿，待实现
+> 状态：已实现（2026-12-21，见 `.claude/docs/session-handoff-2026-12-21-character-selection.md`）
 > 日期：2026-12-21
 > 作者：Claude Code（worktree: character-art）
 

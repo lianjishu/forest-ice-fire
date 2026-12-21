@@ -8,8 +8,11 @@ import {
   SNAPSHOT_INTERVAL_TICKS,
   TICK_RATE_HZ,
   computeLevelHash,
+  defaultCharacterForElement,
+  elementForCharacter,
   parseServerEvent,
   validateLevel,
+  type Character,
   type Element,
   type GameEvent,
   type GameFullState,
@@ -60,6 +63,7 @@ export interface RoomMember {
   playerId: string;
   displayName: string;
   element: Element;
+  character: Character;
   ready: boolean;
   connectionState: "connected" | "reconnecting" | "disconnected";
   connectionEpoch: number;
@@ -77,6 +81,7 @@ export type RoomErrorCode =
   | "NOT_ROOM_MEMBER"
   | "INVALID_STATE"
   | "ELEMENT_TAKEN"
+  | "CHARACTER_TAKEN"
   | "STALE_EPOCH"
   | "INPUT_SEQUENCE_GAP"
   | "RATE_LIMITED";
@@ -96,6 +101,7 @@ interface CreateMember {
   playerId: string;
   displayName: string;
   preferredElement: Element;
+  preferredCharacter?: Character;
   socketId: string;
   reconnectToken: string;
 }
@@ -137,10 +143,14 @@ export class Room {
   }
 
   private createMember(input: CreateMember): RoomMember {
+    // 角色=元素：显式选择的角色决定元素，未选择时按元素推导默认角色。
+    const character =
+      input.preferredCharacter ?? defaultCharacterForElement(input.preferredElement);
     return {
       playerId: input.playerId,
       displayName: input.displayName,
-      element: input.preferredElement,
+      element: elementForCharacter(character),
+      character,
       ready: false,
       connectionState: "connected",
       connectionEpoch: 0,
@@ -178,6 +188,7 @@ export class Room {
         playerId: member.playerId,
         displayName: member.displayName,
         element: member.element,
+        character: member.character,
         ready: member.ready,
         connectionState: member.connectionState,
         connectionEpoch: member.connectionEpoch
@@ -218,28 +229,43 @@ export class Room {
 
   addMember(input: CreateMember): void {
     if (this.members.size >= 2) throw new RoomError("ROOM_FULL", "Room already has two players");
+    const requestedElement = elementForCharacter(
+      input.preferredCharacter ?? defaultCharacterForElement(input.preferredElement)
+    );
     const occupied = this.orderedMembers[0]!.element;
-    if (input.preferredElement === occupied) {
+    if (requestedElement === occupied) {
       throw new RoomError("ELEMENT_TAKEN", "The other element is already taken");
     }
     this.members.set(input.playerId, this.createMember(input));
     this.broadcastState();
   }
 
-  selectElement(playerId: string, element: Element): void {
+  selectCharacter(playerId: string, character: Character): void {
     const member = this.members.get(playerId);
     if (!member) throw new RoomError("NOT_ROOM_MEMBER", "Player is not in this room");
     if (!["waiting", "ready"].includes(this.phase)) {
-      throw new RoomError("INVALID_STATE", "Elements cannot change after the match starts");
+      throw new RoomError("INVALID_STATE", "Characters cannot change after the match starts");
     }
     const other = this.orderedMembers.find((candidate) => candidate.playerId !== playerId);
-    if (other?.element === element) throw new RoomError("ELEMENT_TAKEN", "Element is taken");
-    member.element = element;
-    member.ready = false;
-    const second = this.orderedMembers[1];
-    if (second) second.ready = false;
+    // 先报 CHARACTER_TAKEN 再报 ELEMENT_TAKEN：同角色必属于同元素，
+    // 这样两种错误都可达，调用方能区分"撞角色"与"撞元素"。
+    if (other?.character === character) {
+      throw new RoomError("CHARACTER_TAKEN", "Character is taken");
+    }
+    if (other?.element === elementForCharacter(character)) {
+      throw new RoomError("ELEMENT_TAKEN", "Element is taken");
+    }
+    member.character = character;
+    member.element = elementForCharacter(character);
+    // 变更角色后双方的准备状态都失效，必须重新准备。
+    for (const candidate of this.orderedMembers) candidate.ready = false;
     this.updateReadyPhase();
     this.broadcastState();
+  }
+
+  selectElement(playerId: string, element: Element): void {
+    // 旧事件向后兼容：选元素等价于选该元素的默认角色。
+    this.selectCharacter(playerId, defaultCharacterForElement(element));
   }
 
   setReady(playerId: string, ready: boolean): void {
@@ -476,16 +502,22 @@ export class Room {
     roomCode: string;
     displayName: string;
     preferredElement: Element;
+    preferredCharacter?: Character;
     reconnectToken?: string;
     playerId?: string;
     socketId: string;
   }): RoomMember {
+    // 重连凭据按元素匹配；客户端可以携带角色，但只用来定位元素，
+    // 不覆盖房间内已选的角色（角色由房间内选择决定）。
+    const requestedElement = input.preferredCharacter
+      ? elementForCharacter(input.preferredCharacter)
+      : input.preferredElement;
     const member = this.orderedMembers.find(
       (candidate) =>
         candidate.reconnectToken === input.reconnectToken &&
         (input.playerId === undefined || candidate.playerId === input.playerId) &&
         candidate.displayName === input.displayName &&
-        candidate.element === input.preferredElement
+        candidate.element === requestedElement
     );
     if (!member) throw new RoomError("NOT_ROOM_MEMBER", "Invalid reconnect credentials", true);
     if (member.connectionState === "disconnected") {
@@ -720,6 +752,9 @@ export class RoomManager {
         roomCode: input.roomCode,
         displayName: input.displayName,
         preferredElement: input.preferredElement,
+        ...(input.preferredCharacter !== undefined
+          ? { preferredCharacter: input.preferredCharacter }
+          : {}),
         reconnectToken: input.reconnectToken,
         socketId: input.socketId
       });
@@ -730,6 +765,9 @@ export class RoomManager {
       playerId: input.playerId,
       displayName: input.displayName,
       preferredElement: input.preferredElement,
+      ...(input.preferredCharacter !== undefined
+        ? { preferredCharacter: input.preferredCharacter }
+        : {}),
       socketId: input.socketId,
       reconnectToken: randomBytes(32).toString("base64url")
     });

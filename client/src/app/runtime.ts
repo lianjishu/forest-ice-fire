@@ -4,6 +4,7 @@ import {
   createFixedRect,
   getLevel,
   toFixedPoint,
+  elementForCharacter,
   type ClientEventName,
   type ClientEventPayloads,
   type GameEvent,
@@ -24,7 +25,7 @@ import { SnapshotBuffer } from "../net/snapshot-buffer";
 import { CorrectionController } from "../net/correction";
 import { ResyncController } from "../net/resync";
 import { interpolateRemote } from "../net/interpolation";
-import { toRenderPixel, type RenderFrame } from "../view/render-state";
+import { toRenderPixel, characterForPlayer, type RenderFrame } from "../view/render-state";
 
 /** How long to wait for a resync reply before allowing another request. */
 const RESYNC_TIMEOUT_MS = 2_000;
@@ -324,24 +325,28 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
       )
     };
     const level = getLevel(snapshot.levelId).level;
-    const elements = new Map(
-      state.room?.players.map((player) => [player.playerId, player.element] as const) ?? []
+    const characters = new Map(
+      state.room?.players.map((player) => [player.playerId, player.character] as const) ?? []
     );
     const frame: RenderFrame = {
       level,
-      players: remoteSnapshot.players.map((player) => ({
-        playerId: player.playerId,
-        x: player.x,
-        y: player.y,
-        vx: player.vx,
-        vy: player.vy,
-        grounded: player.grounded,
-        element: elements.get(player.playerId) ?? "fire",
-        facing: player.facing,
-        alive: player.alive,
-        invulnerable: player.invulnerableTicks > 0,
-        local: player.playerId === localId
-      })),
+      players: remoteSnapshot.players.map((player) => {
+        const character = characterForPlayer(characters, player.playerId);
+        return {
+          playerId: player.playerId,
+          x: player.x,
+          y: player.y,
+          vx: player.vx,
+          vy: player.vy,
+          grounded: player.grounded,
+          character,
+          element: elementForCharacter(character),
+          facing: player.facing,
+          alive: player.alive,
+          invulnerable: player.invulnerableTicks > 0,
+          local: player.playerId === localId
+        };
+      }),
       collectedGemIds: remoteSnapshot.collectedGemIds,
       activatedCheckpointIds: remoteSnapshot.activatedCheckpointIds
     };

@@ -1,4 +1,13 @@
+import type { Character } from "@forest-ice-fire/shared";
 import type { AppState } from "../app/store";
+import { createCharacterPreviews } from "./character-preview";
+import {
+  characterLabelFor,
+  deriveCharacterCards,
+  isCharacter,
+  isSelectionPhase,
+  resolveCharacter
+} from "./character-selection";
 import type { UiCommands, UiView } from "./types";
 
 export function createRoomView(root: HTMLElement, commands: UiCommands): UiView {
@@ -7,27 +16,47 @@ export function createRoomView(root: HTMLElement, commands: UiCommands): UiView 
     root.querySelector<HTMLElement>("#seat-0")!,
     root.querySelector<HTMLElement>("#seat-1")!
   ];
-  const fire = root.querySelector<HTMLButtonElement>("#select-fire")!;
-  const ice = root.querySelector<HTMLButtonElement>("#select-ice")!;
   const ready = root.querySelector<HTMLButtonElement>("#ready-button")!;
   const leave = root.querySelector<HTMLButtonElement>("#leave-button")!;
-  fire.addEventListener("click", () => commands.selectElement("fire"));
-  ice.addEventListener("click", () => commands.selectElement("ice"));
-  ready.addEventListener("click", () => commands.setReady(ready.dataset.next !== "false"));
-  leave.addEventListener("click", commands.leaveRoom);
+  const previews = createCharacterPreviews(root);
+
+  const cardElements = new Map<Character, HTMLButtonElement>();
+  for (const card of Array.from(root.querySelectorAll<HTMLButtonElement>(".character-card"))) {
+    const character = card.dataset.character;
+    if (isCharacter(character)) cardElements.set(character, card);
+  }
+  const cardListeners: Array<{ element: HTMLButtonElement; listener: () => void }> = [];
+  for (const [character, element] of cardElements) {
+    const listener = () => commands.selectCharacter(character);
+    element.addEventListener("click", listener);
+    cardListeners.push({ element, listener });
+  }
+
+  const onReady = () => commands.setReady(ready.dataset.next !== "false");
+  const onLeave = () => commands.leaveRoom();
+  ready.addEventListener("click", onReady);
+  leave.addEventListener("click", onLeave);
 
   return {
     update(state: AppState) {
       const room = state.room;
-      root.hidden = !room || state.screen === "result" || state.fatal;
+      const visible = Boolean(room) && state.screen !== "result" && !state.fatal;
+      root.hidden = !visible;
+      // The live card previews only matter while choosing in the room. They keep animating
+      // six canvases at 60 fps, so pause them once the match starts (the room strip stays
+      // visible during play for context).
+      if (Boolean(room) && state.screen === "room" && !state.fatal) previews.start();
+      else previews.stop();
       if (!room) return;
+
       code.textContent = room.roomCode;
       room.players.forEach((player, index) => {
         const seat = seats[index];
         if (!seat) return;
         seat.dataset.element = player.element;
+        seat.dataset.character = resolveCharacter(player);
         seat.querySelector("[data-name]")!.textContent = player.displayName;
-        seat.querySelector("[data-element]")!.textContent = player.element === "fire" ? "火" : "冰";
+        seat.querySelector("[data-element]")!.textContent = characterLabelFor(player);
         seat.querySelector("[data-role]")!.textContent =
           `${player.playerId === room.hostPlayerId ? "主机 · " : ""}${player.ready ? "已准备" : "未准备"} · ${player.connectionState === "connected" ? "在线" : "重连中"}`;
         const snapshotPlayer = state.snapshot?.players.find(
@@ -40,23 +69,37 @@ export function createRoomView(root: HTMLElement, commands: UiCommands): UiView 
       for (let index = room.players.length; index < seats.length; index += 1) {
         const seat = seats[index]!;
         seat.removeAttribute("data-element");
+        seat.removeAttribute("data-character");
         seat.querySelector("[data-name]")!.textContent = "等待另一位冒险者";
         seat.querySelector("[data-element]")!.textContent = "—";
         seat.querySelector("[data-role]")!.textContent = "席位空闲";
+        seat.querySelector("[data-stats]")!.textContent = "";
       }
+
+      for (const view of deriveCharacterCards(room, state.localPlayerId, state.connection)) {
+        const card = cardElements.get(view.character);
+        if (!card) continue;
+        card.setAttribute("aria-pressed", String(view.selected));
+        card.dataset.opponent = String(view.opponent);
+        card.disabled = view.disabled;
+        const status = card.querySelector<HTMLElement>(".character-status");
+        if (status) status.textContent = view.status;
+      }
+
       const local = room.players.find((player) => player.playerId === state.localPlayerId);
       if (local) {
-        fire.setAttribute("aria-pressed", String(local.element === "fire"));
-        ice.setAttribute("aria-pressed", String(local.element === "ice"));
         ready.textContent = local.ready ? "取消准备" : "准备";
         ready.dataset.next = String(!local.ready);
       }
-      const disabled =
-        state.connection !== "connected" || room.phase === "playing" || room.phase === "countdown";
-      fire.disabled = disabled || local?.element === "fire";
-      ice.disabled = disabled || local?.element === "ice";
-      ready.disabled = disabled;
+      ready.disabled = state.connection !== "connected" || !local || !isSelectionPhase(room.phase);
     },
-    dispose() {}
+    dispose() {
+      previews.dispose();
+      for (const { element, listener } of cardListeners) {
+        element.removeEventListener("click", listener);
+      }
+      ready.removeEventListener("click", onReady);
+      leave.removeEventListener("click", onLeave);
+    }
   };
 }

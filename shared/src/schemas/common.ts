@@ -10,6 +10,41 @@ import {
 export const ElementSchema = z.enum(["fire", "ice"]);
 export type Element = z.infer<typeof ElementSchema>;
 
+export const CharacterSchema = z.enum([
+  "fire-kenney",
+  "fire-female",
+  "fire-3d",
+  "ice-kenney",
+  "ice-adventurer",
+  "ice-3d"
+]);
+export type Character = z.infer<typeof CharacterSchema>;
+
+export const CHARACTERS: readonly Character[] = CharacterSchema.options;
+
+/** Each character belongs to exactly one element; picking a character picks its element. */
+export const CHARACTER_ELEMENT: Record<Character, Element> = {
+  "fire-kenney": "fire",
+  "fire-female": "fire",
+  "fire-3d": "fire",
+  "ice-kenney": "ice",
+  "ice-adventurer": "ice",
+  "ice-3d": "ice"
+};
+
+export const DEFAULT_CHARACTER_BY_ELEMENT: Record<Element, Character> = {
+  fire: "fire-kenney",
+  ice: "ice-kenney"
+};
+
+export function defaultCharacterForElement(element: Element): Character {
+  return DEFAULT_CHARACTER_BY_ELEMENT[element];
+}
+
+export function elementForCharacter(character: Character): Element {
+  return CHARACTER_ELEMENT[character];
+}
+
 export const RoomPhaseSchema = z.enum([
   "waiting",
   "ready",

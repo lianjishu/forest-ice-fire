@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  CharacterSchema,
   ElementSchema,
   RoomCodeSchema,
   ReconnectTokenSchema,
@@ -10,7 +11,8 @@ import {
 export const RoomCreateRequestSchema = z.strictObject({
   protocolVersion: ProtocolVersionSchema,
   displayName: DisplayNameSchema,
-  preferredElement: ElementSchema
+  preferredElement: ElementSchema,
+  preferredCharacter: CharacterSchema.optional()
 });
 export type RoomCreateRequest = z.infer<typeof RoomCreateRequestSchema>;
 
@@ -19,6 +21,7 @@ export const RoomJoinRequestSchema = z.strictObject({
   roomCode: RoomCodeSchema,
   displayName: DisplayNameSchema,
   preferredElement: ElementSchema,
+  preferredCharacter: CharacterSchema.optional(),
   reconnectToken: ReconnectTokenSchema.optional()
 });
 export type RoomJoinRequest = z.infer<typeof RoomJoinRequestSchema>;
@@ -29,6 +32,14 @@ export const RoomLeaveRequestSchema = z.strictObject({
 });
 export type RoomLeaveRequest = z.infer<typeof RoomLeaveRequestSchema>;
 
+export const RoomSelectCharacterRequestSchema = z.strictObject({
+  protocolVersion: ProtocolVersionSchema,
+  roomId: z.string().min(1).max(64),
+  character: CharacterSchema
+});
+export type RoomSelectCharacterRequest = z.infer<typeof RoomSelectCharacterRequestSchema>;
+
+/** Legacy event kept for backward compatibility; maps to the element's default character. */
 export const RoomSelectElementRequestSchema = z.strictObject({
   protocolVersion: ProtocolVersionSchema,
   roomId: z.string().min(1).max(64),

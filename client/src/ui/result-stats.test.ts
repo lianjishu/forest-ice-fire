@@ -22,6 +22,7 @@ function room(localElement: "fire" | "ice" = "fire"): RoomState {
     levelId: null,
     players: players.map((player) => ({
       ...player,
+      character: player.element === "fire" ? ("fire-kenney" as const) : ("ice-kenney" as const),
       ready: true,
       connectionState: "connected",
       connectionEpoch: 1

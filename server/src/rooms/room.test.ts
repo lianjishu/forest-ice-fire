@@ -714,3 +714,164 @@ describe("Room", () => {
     expect(() => host.acceptInput("missing", makeInput(host, "missing", 1))).toThrow(RoomError);
   });
 });
+
+describe("character selection", () => {
+  it("assigns the element's default character when none is requested", () => {
+    const { host } = setup();
+    expect(host.state().players.map((player) => player.character)).toEqual([
+      "fire-kenney",
+      "ice-kenney"
+    ]);
+    expect(host.state().players.map((player) => player.element)).toEqual(["fire", "ice"]);
+  });
+
+  it("honours a requested character on create and join and derives the element from it", () => {
+    const clock = new FakeClock();
+    const emitter: RoomEmitter = { emit: () => undefined };
+    const manager = new RoomManager(emitter, clock);
+    const host = manager.create({
+      playerId: "host",
+      displayName: "Host",
+      preferredElement: "fire",
+      preferredCharacter: "fire-3d",
+      socketId: "host-socket"
+    });
+    manager.join({
+      roomCode: host.roomCode,
+      playerId: "guest",
+      displayName: "Guest",
+      preferredElement: "ice",
+      preferredCharacter: "ice-adventurer",
+      socketId: "guest-socket"
+    });
+
+    expect(host.state().players.map((player) => player.character)).toEqual([
+      "fire-3d",
+      "ice-adventurer"
+    ]);
+    // 角色=元素：角色决定元素。
+    expect(host.state().players.map((player) => player.element)).toEqual(["fire", "ice"]);
+  });
+
+  it("rejects a joining character whose element is already occupied", () => {
+    const clock = new FakeClock();
+    const emitter: RoomEmitter = { emit: () => undefined };
+    const manager = new RoomManager(emitter, clock);
+    const host = manager.create({
+      playerId: "host",
+      displayName: "Host",
+      preferredElement: "fire",
+      socketId: "host-socket"
+    });
+    expect(() =>
+      manager.join({
+        roomCode: host.roomCode,
+        playerId: "guest",
+        displayName: "Guest",
+        preferredElement: "ice",
+        preferredCharacter: "fire-female",
+        socketId: "guest-socket"
+      })
+    ).toThrow(expect.objectContaining({ code: "ELEMENT_TAKEN" }));
+  });
+
+  it("switches character, follows the element, and clears both ready flags", () => {
+    const { host } = setup();
+    host.setReady("host", true);
+    host.setReady("guest", true);
+    expect(host.phase).toBe("ready");
+
+    host.selectCharacter("host", "fire-3d");
+
+    expect(host.state().players[0]).toMatchObject({ character: "fire-3d", element: "fire" });
+    expect(host.state().players.map((player) => player.ready)).toEqual([false, false]);
+    expect(host.phase).toBe("waiting");
+  });
+
+  it("switches the element when the new character belongs to the other element", () => {
+    const clock = new FakeClock();
+    const emitter: RoomEmitter = { emit: () => undefined };
+    const manager = new RoomManager(emitter, clock);
+    const host = manager.create({
+      playerId: "host",
+      displayName: "Host",
+      preferredElement: "fire",
+      socketId: "host-socket"
+    });
+    // 单人房间里元素不受对方占用，换成冰角色时元素随之变为 ice。
+    host.selectCharacter("host", "ice-3d");
+    expect(host.state().players[0]).toMatchObject({ character: "ice-3d", element: "ice" });
+  });
+
+  it("rejects a character whose element the opponent already holds", () => {
+    const { host } = setup();
+    // 对方是 ice-kenney，主机再选另一个冰角色 → 元素冲突。
+    expect(() => host.selectCharacter("host", "ice-3d")).toThrow(
+      expect.objectContaining({ code: "ELEMENT_TAKEN" })
+    );
+    // 对方是 fire-kenney，来宾选同元素的另一个角色 → 元素冲突。
+    expect(() => host.selectCharacter("guest", "fire-female")).toThrow(
+      expect.objectContaining({ code: "ELEMENT_TAKEN" })
+    );
+  });
+
+  it("rejects the exact character the opponent already holds", () => {
+    const { host } = setup();
+    // 主机是 fire-kenney，来宾选完全相同的角色 → 角色冲突（先于元素冲突判定）。
+    expect(() => host.selectCharacter("guest", "fire-kenney")).toThrow(
+      expect.objectContaining({ code: "CHARACTER_TAKEN" })
+    );
+  });
+
+  it("rejects character changes once the match has started", () => {
+    const { host, clock } = setup();
+    startMatch(host);
+    expect(host.phase).toBe("countdown");
+    expect(() => host.selectCharacter("host", "fire-3d")).toThrow(
+      expect.objectContaining({ code: "INVALID_STATE" })
+    );
+    advanceTicks(host, clock, 180);
+    expect(host.phase).toBe("playing");
+    expect(() => host.selectCharacter("host", "fire-3d")).toThrow(
+      expect.objectContaining({ code: "INVALID_STATE" })
+    );
+  });
+
+  it("requires room membership to change a character", () => {
+    const { host } = setup();
+    expect(() => host.selectCharacter("missing", "fire-3d")).toThrow(
+      expect.objectContaining({ code: "NOT_ROOM_MEMBER" })
+    );
+  });
+
+  it("maps the legacy select-element event onto the element's default character", () => {
+    const clock = new FakeClock();
+    const emitter: RoomEmitter = { emit: () => undefined };
+    const manager = new RoomManager(emitter, clock);
+    const host = manager.create({
+      playerId: "host",
+      displayName: "Host",
+      preferredElement: "fire",
+      socketId: "host-socket"
+    });
+    host.selectElement("host", "ice");
+    expect(host.state().players[0]).toMatchObject({ character: "ice-kenney", element: "ice" });
+  });
+
+  it("keeps the character unchanged across a reconnect", () => {
+    const { host, clock } = setup();
+    host.selectCharacter("host", "fire-3d");
+    host.disconnect("host-socket");
+    const member = host.reconnect({
+      roomCode: host.roomCode,
+      displayName: "Host",
+      preferredElement: "fire",
+      preferredCharacter: "fire-female",
+      reconnectToken: host.members.get("host")!.reconnectToken,
+      socketId: "host-socket-2"
+    });
+    expect(member.character).toBe("fire-3d");
+    expect(member.element).toBe("fire");
+    clock.advance(1);
+  });
+});

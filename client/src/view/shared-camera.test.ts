@@ -37,6 +37,7 @@ const LEVEL: Level = {
 const VIEWPORT = { width: 800, height: 600 };
 
 function player(playerId: string, centerX: number, centerY: number, alive = true): RenderPlayer {
+  const element = playerId === "fire" ? "fire" : "ice";
   return {
     playerId,
     x: centerX - 11,
@@ -44,7 +45,8 @@ function player(playerId: string, centerX: number, centerY: number, alive = true
     vx: 0,
     vy: 0,
     grounded: true,
-    element: playerId === "fire" ? "fire" : "ice",
+    character: element === "fire" ? "fire-kenney" : "ice-kenney",
+    element,
     facing: 1,
     alive,
     invulnerable: false,

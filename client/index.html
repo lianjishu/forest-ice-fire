@@ -87,10 +87,6 @@
             <span class="eyebrow">ROOM CODE</span><strong id="room-code-display">------</strong>
           </div>
           <div class="room-controls">
-            <div class="element-switch" role="group" aria-label="切换元素">
-              <button id="select-fire" type="button" aria-pressed="true">火</button
-              ><button id="select-ice" type="button" aria-pressed="false">冰</button>
-            </div>
             <button id="ready-button" class="button primary compact" type="button" data-next="true">
               准备
             </button>
@@ -114,6 +110,136 @@
             </div>
           </article>
         </div>
+        <section
+          id="character-panel"
+          class="character-panel"
+          aria-labelledby="character-panel-title"
+        >
+          <div class="character-panel-head">
+            <h2 id="character-panel-title">选择角色（元素互斥）</h2>
+            <p class="character-panel-hint">选角同时决定元素 · 准备后锁定</p>
+          </div>
+          <div class="character-grid" role="group" aria-label="可选角色">
+            <div class="character-row" data-element="fire">
+              <button
+                type="button"
+                class="character-card"
+                data-character="fire-kenney"
+                data-element="fire"
+                aria-pressed="false"
+              >
+                <canvas
+                  class="character-preview"
+                  data-character-preview="fire-kenney"
+                  width="192"
+                  height="240"
+                  aria-hidden="true"
+                ></canvas>
+                <span class="character-meta">
+                  <span class="character-name">火 · 经典</span>
+                  <span class="character-status"></span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="character-card"
+                data-character="fire-female"
+                data-element="fire"
+                aria-pressed="false"
+              >
+                <canvas
+                  class="character-preview"
+                  data-character-preview="fire-female"
+                  width="192"
+                  height="240"
+                  aria-hidden="true"
+                ></canvas>
+                <span class="character-meta">
+                  <span class="character-name">火 · 女战士</span>
+                  <span class="character-status"></span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="character-card"
+                data-character="fire-3d"
+                data-element="fire"
+                aria-pressed="false"
+              >
+                <canvas
+                  class="character-preview"
+                  data-character-preview="fire-3d"
+                  width="192"
+                  height="240"
+                  aria-hidden="true"
+                ></canvas>
+                <span class="character-meta">
+                  <span class="character-name">火 · 3D</span>
+                  <span class="character-status"></span>
+                </span>
+              </button>
+            </div>
+            <div class="character-row" data-element="ice">
+              <button
+                type="button"
+                class="character-card"
+                data-character="ice-kenney"
+                data-element="ice"
+                aria-pressed="false"
+              >
+                <canvas
+                  class="character-preview"
+                  data-character-preview="ice-kenney"
+                  width="192"
+                  height="240"
+                  aria-hidden="true"
+                ></canvas>
+                <span class="character-meta">
+                  <span class="character-name">冰 · 经典</span>
+                  <span class="character-status"></span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="character-card"
+                data-character="ice-adventurer"
+                data-element="ice"
+                aria-pressed="false"
+              >
+                <canvas
+                  class="character-preview"
+                  data-character-preview="ice-adventurer"
+                  width="192"
+                  height="240"
+                  aria-hidden="true"
+                ></canvas>
+                <span class="character-meta">
+                  <span class="character-name">冰 · 冒险者</span>
+                  <span class="character-status"></span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="character-card"
+                data-character="ice-3d"
+                data-element="ice"
+                aria-pressed="false"
+              >
+                <canvas
+                  class="character-preview"
+                  data-character-preview="ice-3d"
+                  width="192"
+                  height="240"
+                  aria-hidden="true"
+                ></canvas>
+                <span class="character-meta">
+                  <span class="character-name">冰 · 3D</span>
+                  <span class="character-status"></span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </section>
       </section>
 
       <section class="stage-wrap" aria-label="游戏场景">

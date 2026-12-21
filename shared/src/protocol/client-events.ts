@@ -7,6 +7,7 @@ import {
   RoomJoinRequestSchema,
   RoomLeaveRequestSchema,
   RoomReadyRequestSchema,
+  RoomSelectCharacterRequestSchema,
   RoomSelectElementRequestSchema,
   SyncPingSchema,
   SyncResyncRequestSchema
@@ -16,6 +17,7 @@ export const clientEventSchemas = {
   "room:create": RoomCreateRequestSchema,
   "room:join": RoomJoinRequestSchema,
   "room:leave": RoomLeaveRequestSchema,
+  "room:select-character": RoomSelectCharacterRequestSchema,
   "room:select-element": RoomSelectElementRequestSchema,
   "room:ready": RoomReadyRequestSchema,
   "player:input": PlayerInputSchema,

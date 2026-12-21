@@ -16,6 +16,7 @@ function room(revision: number): RoomState {
         playerId: "p1",
         displayName: "Host",
         element: "fire",
+        character: "fire-kenney",
         ready: false,
         connectionState: "connected",
         connectionEpoch: 1
