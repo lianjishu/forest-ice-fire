@@ -27,6 +27,7 @@ const EVENTS = [
   "room:create",
   "room:join",
   "room:leave",
+  "room:select-character",
   "room:select-element",
   "room:ready",
   "pause:request",

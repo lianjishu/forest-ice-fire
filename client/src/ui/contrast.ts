@@ -71,7 +71,17 @@ export const TEXT_SURFACE_PAIRS: readonly TextSurfacePair[] = [
   { name: "countdown number", foreground: "#a6e5c1", background: "#06120e" },
   { name: "result row", foreground: "#edf5ef", background: "#06120e" },
   { name: "result value", foreground: "#c0d5c8", background: "#06120e" },
-  { name: "result divider", foreground: "#7b998b", background: "#06120e" }
+  { name: "result divider", foreground: "#7b998b", background: "#06120e" },
+  // Character selection: names and status readouts on the room's dark seats.
+  { name: "character name", foreground: "#f4f3e8", background: "#10221b" },
+  { name: "character status", foreground: "#91a89e", background: "#10221b" },
+  { name: "character fire name", foreground: "#ffb282", background: "#10221b" },
+  { name: "character ice name", foreground: "#b9e8ff", background: "#10221b" },
+  { name: "character selected name", foreground: "#f6d9a4", background: "#182a20" },
+  { name: "character opponent status", foreground: "#e6bc74", background: "#10221b" },
+  { name: "character disabled name", foreground: "#a9bdb2", background: "#0c1a15" },
+  { name: "character disabled status", foreground: "#91a89e", background: "#0c1a15" },
+  { name: "character disabled opponent status", foreground: "#d8b878", background: "#0c1a15" }
 ];
 
 function parseHexChannel(channel: string): number {

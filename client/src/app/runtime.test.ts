@@ -3,13 +3,15 @@ import {
   PROTOCOL_VERSION,
   getLevel,
   type GameEvent,
-  type GameFullState
+  type GameFullState,
+  type RoomState
 } from "@forest-ice-fire/shared";
 import { createAppStore } from "./store";
 import type { ScreenController } from "./screen-controller";
 import { createRuntime } from "./runtime";
 import { createInputSender } from "../input/sender";
 import { PredictionController } from "../net/prediction";
+import type { RenderFrame } from "../view/render-state";
 
 function fullState(overrides: Partial<GameFullState> = {}): GameFullState {
   const level = getLevel("forest-01");
@@ -324,6 +326,51 @@ describe("runtime", () => {
     advance(2_001);
     runtime.applyServerEvent("game:event", gap(8));
     expect(emit).toHaveBeenCalledTimes(2);
+    runtime.dispose();
+  });
+
+  it("carries each room player's chosen character into the render frame", () => {
+    const { store, tick, registry, runtime } = setup();
+    const room: RoomState = {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: "room",
+      roomCode: "ABC234",
+      revision: 1,
+      phase: "playing",
+      hostPlayerId: "p1",
+      levelId: "forest-01",
+      players: [
+        {
+          playerId: "p1",
+          displayName: "Alice",
+          element: "fire",
+          character: "fire-female",
+          ready: true,
+          connectionState: "connected",
+          connectionEpoch: 1
+        },
+        {
+          playerId: "p2",
+          displayName: "Bob",
+          element: "ice",
+          character: "ice-3d",
+          ready: true,
+          connectionState: "connected",
+          connectionEpoch: 0
+        }
+      ],
+      restartConfirmedPlayerIds: [],
+      reconnectCountdownMs: null
+    };
+    store.setState({ room });
+    tick();
+    const frame = registry.get("renderFrame") as RenderFrame;
+    expect(
+      frame.players.map((player) => [player.playerId, player.character, player.element])
+    ).toEqual([
+      ["p1", "fire-female", "fire"],
+      ["p2", "ice-3d", "ice"]
+    ]);
     runtime.dispose();
   });
 

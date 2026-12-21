@@ -21,6 +21,7 @@ function room(): RoomState {
         playerId: "p1",
         displayName: "Host",
         element: "fire",
+        character: "fire-kenney",
         ready: true,
         connectionState: "connected",
         connectionEpoch: 1
@@ -29,6 +30,7 @@ function room(): RoomState {
         playerId: "p2",
         displayName: "Guest",
         element: "ice",
+        character: "ice-kenney",
         ready: true,
         connectionState: "connected",
         connectionEpoch: 1

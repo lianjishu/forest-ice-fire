@@ -1,7 +1,7 @@
 import Phaser from "phaser";
 import "./style.css";
 import { io } from "socket.io-client";
-import { PROTOCOL_VERSION, type Element } from "@forest-ice-fire/shared";
+import { PROTOCOL_VERSION, type Character } from "@forest-ice-fire/shared";
 import { createAppStore, type ScreenState } from "./app/store";
 import {
   clearRoomSession,
@@ -85,8 +85,8 @@ const overlay = createOverlayController(
       savePreferences(localStorage, { displayName, element });
       screenController.joinRoom(roomCode, displayName, element);
     },
-    selectElement(element: Element) {
-      screenController.selectElement(element);
+    selectCharacter(character: Character) {
+      screenController.selectCharacter(character);
     },
     setReady(ready) {
       screenController.setReady(ready);
