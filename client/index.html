@@ -6,29 +6,51 @@
     <meta name="theme-color" content="#081310" />
     <link rel="icon" href="data:," />
     <title>Forest / Ice / Fire</title>
+    <script>
+      // Hide the entrance targets before first paint so nothing flashes before the module runs.
+      // The timeout is a safety net: if the module never loads, the page still shows its content.
+      document.documentElement.classList.add("js-boot");
+      window.setTimeout(function () {
+        document.documentElement.classList.remove("js-boot");
+      }, 2500);
+    </script>
   </head>
   <body>
+    <!-- Shared backdrop: sky plus three layered ridges. The ridges rise from below on load. -->
+    <svg class="ridges" viewBox="0 0 1440 420" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#7fc9d9" />
+          <stop offset="1" stop-color="#c9ebd4" />
+        </linearGradient>
+      </defs>
+      <rect class="sky" width="1440" height="420" fill="url(#sky)" />
+      <circle class="sun" cx="1180" cy="70" r="54" />
+      <path
+        class="ridge ridge-far"
+        d="M0 250 C 180 190, 300 232, 480 214 S 820 168, 1010 206 S 1300 150, 1440 188 L1440 420 L0 420 Z"
+      />
+      <path
+        class="ridge ridge-mid"
+        d="M0 300 C 200 250, 340 296, 560 270 S 900 232, 1120 268 S 1340 240, 1440 262 L1440 420 L0 420 Z"
+      />
+      <path
+        class="ridge ridge-near"
+        d="M0 352 C 220 318, 420 356, 640 338 S 980 310, 1200 340 S 1380 322, 1440 334 L1440 420 L0 420 Z"
+      />
+    </svg>
+
     <main class="app-shell">
       <header class="topbar">
-        <a class="brand" href="/" aria-label="Forest Ice Fire 首页"
-          >FOREST <span>/</span> ICE <span>/</span> FIRE</a
-        >
         <div id="connection-status" class="connection-status" role="status" aria-live="polite">
           连接中
         </div>
-        <div class="protocol-badge">服务端权威 <span>·</span> WebSocket</div>
       </header>
 
-      <section id="lobby-view" class="lobby-view" aria-labelledby="lobby-title">
+      <section id="lobby-view" class="lobby" aria-labelledby="lobby-title">
         <div class="lobby-copy">
-          <p class="eyebrow">TWO PLAYERS · ONE WAY FORWARD</p>
           <h1 id="lobby-title">穿过森林，<br /><em>与同伴抵达终点。</em></h1>
-          <p class="lobby-description">
-            火与冰各有所长。选择你的元素，邀请一位朋友，在服务端权威的双人联机世界中协作前进。
-          </p>
-          <div class="feature-row">
-            <span>60 Hz 权威模拟</span><span>本地移动预测</span><span>桌面键盘</span>
-          </div>
+          <p class="lobby-description">选择你的元素，邀请一位朋友协作前进</p>
         </div>
         <form id="lobby-form" class="lobby-card">
           <div class="card-heading">
@@ -81,16 +103,41 @@
         </form>
       </section>
 
+      <!-- Protocol-error notice. It lives in the lobby flow, not in the stage, so it stays
+           visible while the stage is hidden; the stage is kept visible on fatal errors. -->
+      <section id="error-view" class="notice-error" role="alert" hidden>
+        <strong>连接提示</strong>
+        <p id="error-message"></p>
+      </section>
+
+      <!-- Loading panel: fixed-duration choreography, not tied to real asset progress. -->
+      <section class="loader" aria-live="polite">
+        <div class="loader-stages">
+          <span class="loader-stage" data-stage="forest">森林</span>
+          <span class="loader-stage" data-stage="ice">冰窟</span>
+          <span class="loader-stage" data-stage="fire">火焰</span>
+        </div>
+        <div
+          class="loader-track"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
+          <div class="loader-fill"></div>
+        </div>
+        <p class="loader-text">
+          <span class="loader-percent">0</span>% ·
+          <span class="loader-status">正在准备森林、冰窟、火焰…</span>
+        </p>
+      </section>
+
       <section id="room-view" class="room-view" hidden aria-label="联机房间">
         <div class="room-header">
           <div class="room-title">
             <span class="eyebrow">ROOM CODE</span><strong id="room-code-display">------</strong>
           </div>
           <div class="room-controls">
-            <div class="element-switch" role="group" aria-label="切换元素">
-              <button id="select-fire" type="button" aria-pressed="true">火</button
-              ><button id="select-ice" type="button" aria-pressed="false">冰</button>
-            </div>
             <button id="ready-button" class="button primary compact" type="button" data-next="true">
               准备
             </button>
@@ -114,9 +161,141 @@
             </div>
           </article>
         </div>
+        <section
+          id="character-panel"
+          class="character-panel"
+          aria-labelledby="character-panel-title"
+        >
+          <div class="character-panel-head">
+            <h2 id="character-panel-title">选择角色（元素互斥）</h2>
+            <p class="character-panel-hint">选角同时决定元素 · 准备后锁定</p>
+          </div>
+          <div class="character-grid" role="group" aria-label="可选角色">
+            <div class="character-row" data-element="fire">
+              <button
+                type="button"
+                class="character-card"
+                data-character="fire-kenney"
+                data-element="fire"
+                aria-pressed="false"
+              >
+                <canvas
+                  class="character-preview"
+                  data-character-preview="fire-kenney"
+                  width="192"
+                  height="240"
+                  aria-hidden="true"
+                ></canvas>
+                <span class="character-meta">
+                  <span class="character-name">火 · 经典</span>
+                  <span class="character-status"></span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="character-card"
+                data-character="fire-female"
+                data-element="fire"
+                aria-pressed="false"
+              >
+                <canvas
+                  class="character-preview"
+                  data-character-preview="fire-female"
+                  width="192"
+                  height="240"
+                  aria-hidden="true"
+                ></canvas>
+                <span class="character-meta">
+                  <span class="character-name">火 · 女战士</span>
+                  <span class="character-status"></span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="character-card"
+                data-character="fire-3d"
+                data-element="fire"
+                aria-pressed="false"
+              >
+                <canvas
+                  class="character-preview"
+                  data-character-preview="fire-3d"
+                  width="192"
+                  height="240"
+                  aria-hidden="true"
+                ></canvas>
+                <span class="character-meta">
+                  <span class="character-name">火 · 3D</span>
+                  <span class="character-status"></span>
+                </span>
+              </button>
+            </div>
+            <div class="character-row" data-element="ice">
+              <button
+                type="button"
+                class="character-card"
+                data-character="ice-kenney"
+                data-element="ice"
+                aria-pressed="false"
+              >
+                <canvas
+                  class="character-preview"
+                  data-character-preview="ice-kenney"
+                  width="192"
+                  height="240"
+                  aria-hidden="true"
+                ></canvas>
+                <span class="character-meta">
+                  <span class="character-name">冰 · 经典</span>
+                  <span class="character-status"></span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="character-card"
+                data-character="ice-adventurer"
+                data-element="ice"
+                aria-pressed="false"
+              >
+                <canvas
+                  class="character-preview"
+                  data-character-preview="ice-adventurer"
+                  width="192"
+                  height="240"
+                  aria-hidden="true"
+                ></canvas>
+                <span class="character-meta">
+                  <span class="character-name">冰 · 冒险者</span>
+                  <span class="character-status"></span>
+                </span>
+              </button>
+              <button
+                type="button"
+                class="character-card"
+                data-character="ice-3d"
+                data-element="ice"
+                aria-pressed="false"
+              >
+                <canvas
+                  class="character-preview"
+                  data-character-preview="ice-3d"
+                  width="192"
+                  height="240"
+                  aria-hidden="true"
+                ></canvas>
+                <span class="character-meta">
+                  <span class="character-name">冰 · 3D</span>
+                  <span class="character-status"></span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </section>
       </section>
 
-      <section class="stage-wrap" aria-label="游戏场景">
+      <!-- Hidden while the lobby shows; `lobby-view.ts` reveals it on any other screen and on
+           a fatal error, where the notice below needs a surface to render on. -->
+      <section class="stage-wrap" aria-label="游戏场景" hidden>
         <div id="game" class="game-frame"></div>
         <section id="hud-view" class="hud" hidden aria-label="对局状态">
           <span class="hud-room">房间 <strong id="hud-room-code">------</strong></span>
@@ -156,10 +335,6 @@
           <p id="reconnect-countdown">正在恢复连接，请稍候…</p>
           <small>不要关闭或刷新此页面</small>
         </section>
-        <section id="error-view" class="notice-error" role="alert" hidden>
-          <strong>连接提示</strong>
-          <p id="error-message"></p>
-        </section>
         <section
           id="result-view"
           class="stage-overlay panel-overlay"
@@ -178,9 +353,6 @@
           </div>
         </section>
       </section>
-      <footer class="footer">
-        <span>FOREST / ICE / FIRE</span><span>权威状态在服务器 · 位置校正由服务端快照驱动</span>
-      </footer>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -1,0 +1,10 @@
+{
+  "frames": 1,
+  "frameWidth": 256,
+  "frameHeight": 320,
+  "fps": 1,
+  "characterHeightPx": 302.04,
+  "groundPx": 9.76,
+  "bodyX": 115.69,
+  "footSwingPx": 158.92
+}

@@ -15,6 +15,7 @@ export default tseslint.config(
       ".claude/skills/**",
       // Local-only scratch projects and agent worktrees; not part of the workspace sources.
       ".claude/worktrees/**",
+      ".claude/local/**",
       ".claude/cloud-flare-quick-tunnel/**"
     ]
   },

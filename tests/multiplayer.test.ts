@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createGameServer, type GameServer } from "@forest-ice-fire/server";
 import { LEVELS, PROTOCOL_VERSION, type Level } from "@forest-ice-fire/shared";
 import type {
+  Character,
   ClientToServerEvents,
   GameFullState,
   GameSnapshot,
@@ -84,11 +85,21 @@ async function connect(address: string): Promise<ClientSocket> {
   return socket;
 }
 
-async function createRoom(address: string, displayName: string, preferredElement: "fire" | "ice") {
+async function createRoom(
+  address: string,
+  displayName: string,
+  preferredElement: "fire" | "ice",
+  preferredCharacter?: Character
+) {
   const socket = await connect(address);
   const statePromise = nextEvent(socket, "room:state");
   const credentialsPromise = nextEvent(socket, "room:credentials");
-  socket.emit("room:create", { protocolVersion: PROTOCOL_VERSION, displayName, preferredElement });
+  socket.emit("room:create", {
+    protocolVersion: PROTOCOL_VERSION,
+    displayName,
+    preferredElement,
+    ...(preferredCharacter ? { preferredCharacter } : {})
+  });
   const [state, credentials] = await Promise.all([statePromise, credentialsPromise]);
   return { socket, state, credentials };
 }
@@ -98,7 +109,8 @@ async function joinRoom(
   roomCode: string,
   displayName: string,
   preferredElement: "fire" | "ice",
-  reconnectToken?: string
+  reconnectToken?: string,
+  preferredCharacter?: Character
 ) {
   const socket = await connect(address);
   const statePromise = nextEvent(socket, "room:state");
@@ -107,7 +119,8 @@ async function joinRoom(
     roomCode,
     displayName,
     preferredElement,
-    ...(reconnectToken ? { reconnectToken } : {})
+    ...(reconnectToken ? { reconnectToken } : {}),
+    ...(preferredCharacter ? { preferredCharacter } : {})
   });
   const state = await statePromise;
   return { socket, state };
@@ -360,6 +373,18 @@ describe("two-client multiplayer", () => {
     expect(await fullErrorPromise).toMatchObject({ code: "ROOM_FULL" });
     third.disconnect();
 
+    // 主机先换成同元素的非默认角色，避免与旧事件推导出的默认火角色撞同一角色，
+    // 这样旧的 select-element 仍能验证"元素被占"这条路径。
+    const hostSwitched = waitForEvent(host.socket, "room:state", (state) =>
+      state.players.some((player) => player.character === "fire-female")
+    );
+    host.socket.emit("room:select-character", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: host.state.roomId,
+      character: "fire-female"
+    });
+    await hostSwitched;
+
     const elementErrorPromise = nextEvent(guest.socket, "protocol:error");
     guest.socket.emit("room:select-element", {
       protocolVersion: PROTOCOL_VERSION,
@@ -484,4 +509,202 @@ describe("two-client multiplayer", () => {
       vx: 0
     });
   }, 15_000);
+
+  it("advertises default characters derived from the preferred element", async () => {
+    const address = await startServer();
+    const host = await createRoom(address, "Host", "fire");
+    const hostStatePromise = waitForEvent(
+      host.socket,
+      "room:state",
+      (state) => state.players.length === 2
+    );
+    const guest = await joinRoom(address, host.state.roomCode, "Guest", "ice");
+    expect(guest.state.players.map((player) => player.character)).toEqual([
+      "fire-kenney",
+      "ice-kenney"
+    ]);
+    // 主机也收到相同的最终状态。
+    const hostState = await hostStatePromise;
+    expect(hostState.players.map((player) => player.character)).toEqual([
+      "fire-kenney",
+      "ice-kenney"
+    ]);
+  });
+
+  it("honours a preferred character on create and join", async () => {
+    const address = await startServer();
+    const host = await createRoom(address, "Host", "fire", "fire-3d");
+    const guest = await joinRoom(
+      address,
+      host.state.roomCode,
+      "Guest",
+      "ice",
+      undefined,
+      "ice-adventurer"
+    );
+    expect(guest.state.players.map((player) => player.character)).toEqual([
+      "fire-3d",
+      "ice-adventurer"
+    ]);
+    // 角色=元素：元素跟随角色。
+    expect(guest.state.players.map((player) => player.element)).toEqual(["fire", "ice"]);
+  });
+
+  it("synchronises character selection to both players and rejects conflicts", async () => {
+    const address = await startServer();
+    const host = await createRoom(address, "Host", "fire");
+    const guest = await joinRoom(address, host.state.roomCode, "Guest", "ice");
+    const hostPlayerId = host.state.hostPlayerId;
+    const guestPlayerId = guest.state.players.find(
+      (player) => player.playerId !== hostPlayerId
+    )!.playerId;
+
+    // 双方各自选不同角色。
+    const hostSelected = Promise.all([
+      waitForEvent(host.socket, "room:state", (state) =>
+        state.players.some(
+          (player) => player.playerId === hostPlayerId && player.character === "fire-female"
+        )
+      ),
+      waitForEvent(guest.socket, "room:state", (state) =>
+        state.players.some(
+          (player) => player.playerId === hostPlayerId && player.character === "fire-female"
+        )
+      )
+    ]);
+    host.socket.emit("room:select-character", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: host.state.roomId,
+      character: "fire-female"
+    });
+    await hostSelected;
+
+    const guestSelected = Promise.all([
+      waitForEvent(host.socket, "room:state", (state) =>
+        state.players.some(
+          (player) => player.playerId === guestPlayerId && player.character === "ice-3d"
+        )
+      ),
+      waitForEvent(guest.socket, "room:state", (state) =>
+        state.players.some(
+          (player) => player.playerId === guestPlayerId && player.character === "ice-3d"
+        )
+      )
+    ]);
+    guest.socket.emit("room:select-character", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: host.state.roomId,
+      character: "ice-3d"
+    });
+    const [hostView, guestView] = await guestSelected;
+    expect(hostView.players.find((player) => player.playerId === hostPlayerId)?.character).toBe(
+      "fire-female"
+    );
+    expect(guestView.players.find((player) => player.playerId === hostPlayerId)?.character).toBe(
+      "fire-female"
+    );
+    expect(hostView.players.find((player) => player.playerId === guestPlayerId)?.character).toBe(
+      "ice-3d"
+    );
+    expect(guestView.players.find((player) => player.playerId === guestPlayerId)?.character).toBe(
+      "ice-3d"
+    );
+
+    // 同元素不同角色 → ELEMENT_TAKEN。
+    const elementError = nextEvent(host.socket, "protocol:error");
+    host.socket.emit("room:select-character", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: host.state.roomId,
+      character: "ice-adventurer"
+    });
+    expect(await elementError).toMatchObject({ code: "ELEMENT_TAKEN" });
+
+    // 与对方完全相同的角色 → CHARACTER_TAKEN。
+    const characterError = nextEvent(host.socket, "protocol:error");
+    host.socket.emit("room:select-character", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: host.state.roomId,
+      character: "ice-3d"
+    });
+    expect(await characterError).toMatchObject({ code: "CHARACTER_TAKEN" });
+  });
+
+  it("cancels both ready flags when a character changes", async () => {
+    const address = await startServer();
+    const host = await createRoom(address, "Host", "fire");
+    const guest = await joinRoom(address, host.state.roomCode, "Guest", "ice");
+    const hostPlayerId = host.state.hostPlayerId;
+
+    // 只有一名玩家准备（两人都准备会立即开始对局，无法再选角）。
+    const ready = waitForEvent(
+      host.socket,
+      "room:state",
+      (state) => state.players.find((player) => player.playerId === hostPlayerId)?.ready === true
+    );
+    host.socket.emit("room:ready", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: host.state.roomId,
+      ready: true
+    });
+    await ready;
+
+    const afterSelect = waitForEvent(
+      host.socket,
+      "room:state",
+      (state) =>
+        state.phase === "waiting" && state.players.every((player) => player.ready === false)
+    );
+    guest.socket.emit("room:select-character", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: host.state.roomId,
+      character: "ice-adventurer"
+    });
+    const state = await afterSelect;
+    expect(state.players.every((player) => player.ready === false)).toBe(true);
+  });
+
+  it("keeps legacy room:select-element working and picks the default character", async () => {
+    const address = await startServer();
+    const host = await createRoom(address, "Host", "fire");
+    const guest = await joinRoom(address, host.state.roomCode, "Guest", "ice");
+    // 主机先换成同元素的非默认角色，避免与旧事件推导出的默认火角色撞同一角色。
+    const hostSwitched = waitForEvent(host.socket, "room:state", (state) =>
+      state.players.some((player) => player.character === "fire-female")
+    );
+    host.socket.emit("room:select-character", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: host.state.roomId,
+      character: "fire-female"
+    });
+    await hostSwitched;
+
+    // 旧客户端仍可以发 select-element：来宾换到火 → 服务端推导 fire-kenney，但元素已被主机占。
+    const conflict = nextEvent(guest.socket, "protocol:error");
+    guest.socket.emit("room:select-element", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: host.state.roomId,
+      element: "fire"
+    });
+    expect(await conflict).toMatchObject({ code: "ELEMENT_TAKEN" });
+
+    // 来宾换到自己元素（ice）应成功且角色为默认的 ice-kenney。
+    const changed = waitForEvent(
+      guest.socket,
+      "room:state",
+      (state) =>
+        state.players.some(
+          (player) =>
+            player.playerId !== host.state.hostPlayerId && player.character === "ice-kenney"
+        ) && state.players.every((player) => player.ready === false)
+    );
+    guest.socket.emit("room:select-element", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: host.state.roomId,
+      element: "ice"
+    });
+    const state = await changed;
+    const guestPlayer = state.players.find((player) => player.playerId !== host.state.hostPlayerId);
+    expect(guestPlayer?.character).toBe("ice-kenney");
+    expect(guestPlayer?.element).toBe("ice");
+  });
 });

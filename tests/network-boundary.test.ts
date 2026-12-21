@@ -305,6 +305,65 @@ describe("Socket.IO network boundaries", () => {
     expect(afterTimeout.state.roomId).not.toBe(replacement.state.roomId);
   }, 10_000);
 
+  it("rejects unknown or malformed character selections at the schema boundary", async () => {
+    const address = await startServer();
+    const host = await createRoom(address);
+    const guest = await joinRoom(address, host.state.roomCode);
+
+    const invalidSelects: unknown[] = [
+      { protocolVersion: PROTOCOL_VERSION, roomId: host.state.roomId, character: "fire-ninja" },
+      { protocolVersion: PROTOCOL_VERSION, roomId: host.state.roomId, character: "FIRE-KENNEY" },
+      { protocolVersion: PROTOCOL_VERSION, roomId: host.state.roomId, character: 42 },
+      { protocolVersion: PROTOCOL_VERSION, roomId: host.state.roomId },
+      { protocolVersion: PROTOCOL_VERSION, roomId: host.state.roomId, element: "fire" }
+    ];
+    for (const payload of invalidSelects) {
+      const attacker = await connect(address);
+      const error = nextEvent(attacker, "protocol:error");
+      (attacker as unknown as { emit(event: string, data: unknown): void }).emit(
+        "room:select-character",
+        payload
+      );
+      expect(await error).toMatchObject({ code: "INVALID_PAYLOAD" });
+      attacker.disconnect();
+    }
+
+    const invalidCreate = await connect(address);
+    const createError = nextEvent(invalidCreate, "protocol:error");
+    (invalidCreate as unknown as { emit(event: string, data: unknown): void }).emit("room:create", {
+      protocolVersion: PROTOCOL_VERSION,
+      displayName: "Bad",
+      preferredElement: "fire",
+      preferredCharacter: "fire-ninja"
+    });
+    expect(await createError).toMatchObject({ code: "INVALID_PAYLOAD" });
+
+    // 合法角色仍然可以正常切换，并在 room:state 中同步。
+    const changed = new Promise<ServerEventPayloads["room:state"]>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Timed out waiting for room:state")), 5_000);
+      host.socket.on("room:state", (state) => {
+        if (
+          state.players.some(
+            (player) =>
+              player.playerId !== host.state.hostPlayerId && player.character === "ice-adventurer"
+          )
+        ) {
+          clearTimeout(timer);
+          resolve(state);
+        }
+      });
+    });
+    guest.socket.emit("room:select-character", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: host.state.roomId,
+      character: "ice-adventurer"
+    });
+    const finalState = await changed;
+    expect(
+      finalState.players.find((player) => player.character === "ice-adventurer")
+    ).toMatchObject({ element: "ice", character: "ice-adventurer" });
+  });
+
   it("enforces input and schema error limits", async () => {
     const address = await startServer();
     const host = await createRoom(address);

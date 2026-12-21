@@ -1,22 +1,16 @@
 import type Phaser from "phaser";
+import { type RenderFrame, type RenderPlayer } from "./render-state";
 import {
-  CHARACTER_RENDER_HEIGHT,
-  CHARACTER_RENDER_WIDTH,
-  type RenderFrame,
-  type RenderPlayer
-} from "./render-state";
-import {
-  CHARACTER_ART_HEIGHT,
   buildCharacterTextures,
-  characterTexture,
   hasIceTextures,
   hasReduxTextures,
   preloadArt,
-  type CharacterPose
+  preloadCharacterArt
 } from "./art-assets";
 import { ART_DEPTH, buildIceArt, destroyStaticArt, type StaticArt } from "./ice-art";
 import { buildReduxArt } from "./redux-art";
 import { dynamicStateChanged } from "./dynamic-state";
+import { createCharacterSprite, type CharacterSprite } from "./character-sprite";
 
 export { snapshotToRenderPlayers, toRenderPixel } from "./render-state";
 export type { RenderFrame, RenderPlayer } from "./render-state";
@@ -28,30 +22,26 @@ const PALETTES = {
   fire: { sky: 0x2c1915, ground: 0x49302a, platform: 0x735347, accent: 0xf1aa71 }
 } as const;
 
-/** Body height maps to the sprite's opaque area, so feet land on the physics-body bottom. */
-const CHARACTER_SCALE = CHARACTER_RENDER_HEIGHT / CHARACTER_ART_HEIGHT;
-/** Horizontal speed above which the walk cycle plays instead of the idle pose. */
-const WALK_SPEED_THRESHOLD = 12;
-const WALK_FRAME_MS = 140;
-
 export class StateRenderer {
   private readonly dynamic: Phaser.GameObjects.Graphics;
-  private readonly playerSprites = new Map<string, Phaser.GameObjects.Image>();
+  private readonly playerSprites = new Map<string, CharacterSprite>();
   private lastFrame: RenderFrame | null = null;
   private levelId: string | null = null;
   private staticArt: StaticArt | null = null;
   private artReady = false;
+  private lastTime: number | null = null;
 
   constructor(private readonly scene: Phaser.Scene) {
     this.dynamic = scene.add.graphics().setDepth(0);
   }
 
-  /** Queue the Kenney art. Call from the scene's `preload`. */
+  /** Queue all level and character art. Call from the scene's `preload`. */
   static preload(scene: Phaser.Scene): void {
     preloadArt(scene);
+    preloadCharacterArt(scene);
   }
 
-  /** Bake the recoloured character textures. Call from the scene's `create`. */
+  /** Bake the recoloured character textures and the 3D animations. Call from the scene's `create`. */
   static prepare(scene: Phaser.Scene): void {
     buildCharacterTextures(scene);
   }
@@ -153,11 +143,15 @@ export class StateRenderer {
   }
 
   private syncPlayerSprites(players: readonly RenderPlayer[]): void {
+    const now = this.scene.time.now;
+    const dtSeconds =
+      this.lastTime === null ? 0 : Math.max(0, Math.min(now - this.lastTime, 100)) / 1000;
+    this.lastTime = now;
+    const platforms = this.lastFrame?.level.platforms ?? [];
     const seen = new Set<string>();
     for (const player of players) {
-      if (!player.alive) continue;
       seen.add(player.playerId);
-      this.syncPlayerSprite(player);
+      this.syncPlayerSprite(player, platforms, dtSeconds, now);
     }
     for (const [id, sprite] of this.playerSprites) {
       if (!seen.has(id)) {
@@ -167,30 +161,25 @@ export class StateRenderer {
     }
   }
 
-  private syncPlayerSprite(player: RenderPlayer): void {
+  private syncPlayerSprite(
+    player: RenderPlayer,
+    platforms: RenderFrame["level"]["platforms"],
+    dtSeconds: number,
+    nowMs: number
+  ): void {
     let sprite = this.playerSprites.get(player.playerId);
+    // A character change (or the first sight of the player) builds a new controller; the old one
+    // owns its sprite, shadow and ghost, so it must be destroyed rather than reused.
+    if (sprite && sprite.character !== player.character) {
+      sprite.destroy();
+      sprite = undefined;
+    }
     if (!sprite) {
-      sprite = this.scene.add
-        .image(0, 0, characterTexture(player.element, "stand"))
-        .setOrigin(0.5, 1)
-        .setScale(CHARACTER_SCALE)
-        .setDepth(10);
+      sprite = createCharacterSprite(this.scene, player, platforms);
       this.playerSprites.set(player.playerId, sprite);
     }
-    const pose = this.poseFor(player);
-    const texture = characterTexture(player.element, pose);
-    if (sprite.texture.key !== texture) sprite.setTexture(texture);
-    sprite.setPosition(player.x + CHARACTER_RENDER_WIDTH / 2, player.y + CHARACTER_RENDER_HEIGHT);
-    sprite.setFlipX(player.facing < 0);
-    sprite.setAlpha(player.invulnerable ? 0.45 : 1);
-  }
-
-  private poseFor(player: RenderPlayer): CharacterPose {
-    if (!player.grounded) return player.vy < 0 ? "jump" : "fall";
-    if (Math.abs(player.vx) > WALK_SPEED_THRESHOLD) {
-      return Math.floor(this.scene.time.now / WALK_FRAME_MS) % 2 === 0 ? "walk1" : "walk2";
-    }
-    return "stand";
+    // Dead players are passed through: option A shows a hurt pose where the body died.
+    sprite.update(player, dtSeconds, nowMs);
   }
 
   updatePlayers(
@@ -224,6 +213,7 @@ export class StateRenderer {
     this.dynamic.destroy();
     this.lastFrame = null;
     this.levelId = null;
+    this.lastTime = null;
   }
 }
 

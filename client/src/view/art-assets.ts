@@ -1,4 +1,6 @@
 import type Phaser from "phaser";
+import type { Character, Element } from "@forest-ice-fire/shared";
+import { recolorByKeyExcess, recolorExact, type ColorPair, type Rgb } from "./recolor";
 
 /**
  * Art manifest for the Kenney CC0 packs under `public/art/`.
@@ -38,8 +40,36 @@ export const ICE_TILE_NAMES = [
   "iglooDoor"
 ] as const;
 
-export const CHARACTER_POSES = ["stand", "walk1", "walk2", "jump", "fall"] as const;
-export type CharacterPose = (typeof CHARACTER_POSES)[number];
+/** The five poses of the original Kenney player, used by `fire-kenney` and `ice-kenney`. */
+export const KENNEY_POSES = ["stand", "walk1", "walk2", "jump", "fall"] as const;
+export type KenneyPose = (typeof KENNEY_POSES)[number];
+/** Backwards-compatible alias: the classic five poses. */
+export const CHARACTER_POSES = KENNEY_POSES;
+
+/**
+ * The ten poses option A draws. The art ships sixteen; the unused ones (`duck`, `slide`, `kick`,
+ * `back`, `action1`, `action2`) have no event to drive them, so they are not loaded.
+ */
+export const OPTION_A_POSES = [
+  "idle",
+  "stand",
+  "walk1",
+  "walk2",
+  "jump",
+  "fall",
+  "skid",
+  "hurt",
+  "cheer1",
+  "cheer2"
+] as const;
+export type OptionAPose = (typeof OPTION_A_POSES)[number];
+
+/** The animations baked into the 3D sprite strips, in the order they are loaded. */
+export const STRIP_ANIMATIONS = ["idle", "run", "jump", "fall"] as const;
+export type StripAnimation = (typeof STRIP_ANIMATIONS)[number];
+
+/** Every pose key any character can ask for. 3D characters use their animation names as poses. */
+export type CharacterPose = KenneyPose | OptionAPose | StripAnimation;
 
 /**
  * Platformer Pack Redux tiles, split per theme. 128x128 px.
@@ -87,6 +117,14 @@ export const FOREST_TEXTURE_PREFIX = "forest-";
 export const FIRE_TEXTURE_PREFIX = "fire-";
 export const CHARACTER_TEXTURE_PREFIX = "char-";
 
+/** Frame size of every 3D sprite strip, as rendered by the Blender script. */
+export const STRIP_FRAME_WIDTH = 256;
+export const STRIP_FRAME_HEIGHT = 320;
+/** Descriptive aliases used by preview code. */
+export const THREE_D_FRAME_WIDTH = STRIP_FRAME_WIDTH;
+export const THREE_D_FRAME_HEIGHT = STRIP_FRAME_HEIGHT;
+export const THREE_D_ANIMATIONS = STRIP_ANIMATIONS;
+
 export function iceTexture(name: (typeof ICE_TILE_NAMES)[number]): string {
   return ICE_TEXTURE_PREFIX + name;
 }
@@ -99,11 +137,120 @@ export function fireTexture(name: (typeof FIRE_TILE_NAMES)[number]): string {
   return FIRE_TEXTURE_PREFIX + name;
 }
 
-export function characterTexture(element: "fire" | "ice", pose: CharacterPose): string {
-  return `${CHARACTER_TEXTURE_PREFIX}${element}-${pose}`;
+/** The baked texture of one character in one pose, e.g. `char-fire-kenney-stand`. */
+export function characterTexture(character: Character, pose: CharacterPose): string {
+  return `${CHARACTER_TEXTURE_PREFIX}${character}-${pose}`;
 }
 
-/** Queue the Kenney art for loading. Safe to call from any scene; the loader dedupes by key. */
+/** The unrecoloured source image of a Kenney pose, e.g. `char-src-stand`. */
+export function kenneySourceKey(pose: KenneyPose): string {
+  return `char-src-${pose}`;
+}
+
+/** The unrecoloured source image of an option-A pose, e.g. `char-src-female-idle`. */
+export function optionASourceKey(
+  character: "fire-female" | "ice-adventurer",
+  pose: OptionAPose
+): string {
+  return `char-src-${OPTION_A_SOURCE[character].folder}-${pose}`;
+}
+
+/** The sprite-sheet texture of a 3D animation, e.g. `char-3d-src-fire-idle`. */
+export function stripSourceKey(element: Element, animation: StripAnimation): string {
+  return `char-3d-src-${element}-${animation}`;
+}
+
+/** The JSON cache key holding the strip's metadata (frame count, fps, alignment). */
+export function stripMetaKey(element: Element, animation: StripAnimation): string {
+  return `char-3d-meta-${element}-${animation}`;
+}
+
+/** The Phaser animation key of a 3D character's animation, e.g. `char-fire-3d-idle-anim`. */
+export function stripAnimationKey(
+  character: "fire-3d" | "ice-3d",
+  animation: StripAnimation
+): string {
+  return `${CHARACTER_TEXTURE_PREFIX}${character}-${animation}-anim`;
+}
+
+/** The metadata the Blender renderer writes next to every strip. */
+export interface StripMeta {
+  readonly frames: number;
+  readonly frameWidth: number;
+  readonly frameHeight: number;
+  readonly fps: number;
+  /** Height of the standing character inside one frame, in frame pixels. */
+  readonly characterHeightPx: number;
+  /** Distance from the bottom edge of the frame to the standing character's feet, in frame pixels. */
+  readonly groundPx: number;
+  /** Horizontal position of the character's axis inside one frame, in frame pixels. */
+  readonly bodyX: number;
+  /** How far the leading foot travels across the screen in one run cycle, in frame pixels. */
+  readonly footSwingPx: number;
+}
+
+/**
+ * Read a strip's metadata from the JSON cache, or `null` when it is absent or malformed.
+ *
+ * The renderer treats a missing strip as "not loaded yet" rather than throwing, so the game still
+ * runs (with the other character sets) when a 3D asset fails to download.
+ */
+export function readStripMeta(scene: Phaser.Scene, key: string): StripMeta | null {
+  const data = scene.cache.json.get(key) as Partial<StripMeta> | null | undefined;
+  if (!data) return null;
+  const fields = [
+    "frames",
+    "frameWidth",
+    "frameHeight",
+    "fps",
+    "characterHeightPx",
+    "groundPx",
+    "bodyX",
+    "footSwingPx"
+  ] as const;
+  for (const field of fields) {
+    if (typeof data[field] !== "number") return null;
+  }
+  return {
+    frames: data.frames as number,
+    frameWidth: data.frameWidth as number,
+    frameHeight: data.frameHeight as number,
+    fps: data.fps as number,
+    characterHeightPx: data.characterHeightPx as number,
+    groundPx: data.groundPx as number,
+    bodyX: data.bodyX as number,
+    footSwingPx: data.footSwingPx as number
+  };
+}
+
+/** Which character file each option-A role uses, and the garment colours to swap. */
+const OPTION_A_SOURCE: Record<
+  "fire-female" | "ice-adventurer",
+  { folder: "female" | "adventurer"; from: ColorPair; to: ColorPair }
+> = {
+  "fire-female": {
+    folder: "female",
+    from: { base: hex("#3498db"), shade: hex("#2e88c4") },
+    to: { base: hex("#f0873f"), shade: hex("#c96a2a") }
+  },
+  "ice-adventurer": {
+    folder: "adventurer",
+    from: { base: hex("#7e95a3"), shade: hex("#637480") },
+    to: { base: hex("#4fc3f7"), shade: hex("#2f8fc4") }
+  }
+};
+
+/** The poses each character can be asked for. Useful for tests and preview scenes. */
+export const POSES_BY_CHARACTER: Record<Character, readonly CharacterPose[]> = {
+  "fire-kenney": KENNEY_POSES,
+  "ice-kenney": KENNEY_POSES,
+  "fire-female": OPTION_A_POSES,
+  "ice-adventurer": OPTION_A_POSES,
+  "fire-3d": STRIP_ANIMATIONS,
+  "ice-3d": STRIP_ANIMATIONS
+};
+
+/** Queue the level art for loading. Safe to call from any scene; the loader dedupes by key. */
 export function preloadArt(scene: Phaser.Scene): void {
   for (const name of ICE_TILE_NAMES) {
     scene.load.image(iceTexture(name), `/art/ice/${name}.png`);
@@ -114,8 +261,39 @@ export function preloadArt(scene: Phaser.Scene): void {
   for (const name of FIRE_TILE_NAMES) {
     scene.load.image(fireTexture(name), `/art/fire/${name}.png`);
   }
-  for (const pose of CHARACTER_POSES) {
-    scene.load.image(`char-src-${pose}`, `/art/characters/${pose}.png`);
+}
+
+/** Queue all six characters' source art: Kenney poses, option-A pose sets and 3D strips. */
+export function preloadCharacterArt(scene: Phaser.Scene): void {
+  for (const pose of KENNEY_POSES) {
+    scene.load.image(kenneySourceKey(pose), `/art/characters/${pose}.png`);
+  }
+  for (const character of ["fire-female", "ice-adventurer"] as const) {
+    const { folder } = OPTION_A_SOURCE[character];
+    for (const pose of OPTION_A_POSES) {
+      scene.load.image(optionASourceKey(character, pose), `/art/characters/${folder}/${pose}.png`);
+    }
+  }
+  for (const element of ["fire", "ice"] as const) {
+    const character = element === "fire" ? "fire-3d" : "ice-3d";
+    for (const animation of STRIP_ANIMATIONS) {
+      const sourceKey = stripSourceKey(element, animation);
+      // The strip is re-keyed to the character-pose name in `buildCharacterTextures`, so check
+      // both keys before queueing it again when a second scene preloads.
+      if (
+        !scene.textures.exists(characterTexture(character, animation)) &&
+        !scene.textures.exists(sourceKey)
+      ) {
+        scene.load.spritesheet(sourceKey, `/art/characters/3d/${element}/${animation}.png`, {
+          frameWidth: STRIP_FRAME_WIDTH,
+          frameHeight: STRIP_FRAME_HEIGHT
+        });
+      }
+      scene.load.json(
+        stripMetaKey(element, animation),
+        `/art/characters/3d/${element}/${animation}.json`
+      );
+    }
   }
 }
 
@@ -124,58 +302,98 @@ export function preloadArt(scene: Phaser.Scene): void {
  * which is why the sprites are recoloured pixel-by-pixel instead of tinted - `setTint` would wash
  * out the skin as well.
  */
-const SHIRT_SWAPS = {
+const SHIRT_SWAPS: Record<Element, Record<string, Rgb>> = {
   fire: { "2ecc71": [240, 135, 63], "25a85c": [201, 106, 42] },
   ice: { "2ecc71": [79, 195, 247], "25a85c": [47, 143, 196] }
-} as const;
+};
+
+const KENNEY_CHARACTERS: Record<"fire-kenney" | "ice-kenney", Element> = {
+  "fire-kenney": "fire",
+  "ice-kenney": "ice"
+};
 
 /**
- * Bake one recoloured texture per element and pose.
+ * Bake one recoloured texture per character and pose.
  *
  * Runs once at scene start. The source images stay untouched; the recoloured copies live in the
- * texture manager under `char-<element>-<pose>`.
+ * texture manager under `char-<character>-<pose>`. 3D strips are used as they were rendered and
+ * instead get their Phaser animations registered here. A texture that failed to load is skipped
+ * rather than baked from Phaser's placeholder image.
  */
 export function buildCharacterTextures(scene: Phaser.Scene): void {
-  for (const element of ["fire", "ice"] as const) {
-    for (const pose of CHARACTER_POSES) {
-      const sourceKey = `char-src-${pose}`;
+  for (const character of ["fire-kenney", "ice-kenney"] as const) {
+    const element = KENNEY_CHARACTERS[character];
+    for (const pose of KENNEY_POSES) {
+      const sourceKey = kenneySourceKey(pose);
       if (!scene.textures.exists(sourceKey)) continue;
-      const targetKey = characterTexture(element, pose);
+      const targetKey = characterTexture(character, pose);
       if (scene.textures.exists(targetKey)) continue;
-      const recoloured = recolorTexture(scene, sourceKey, SHIRT_SWAPS[element]);
-      if (recoloured) scene.textures.addCanvas(targetKey, recoloured);
+      const canvas = withSourceImage(scene, sourceKey, (source) =>
+        recolorExact(source, SHIRT_SWAPS[element])
+      );
+      if (canvas) scene.textures.addCanvas(targetKey, canvas);
+    }
+  }
+
+  for (const character of ["fire-female", "ice-adventurer"] as const) {
+    const { from, to } = OPTION_A_SOURCE[character];
+    for (const pose of OPTION_A_POSES) {
+      const sourceKey = optionASourceKey(character, pose);
+      if (!scene.textures.exists(sourceKey)) continue;
+      const targetKey = characterTexture(character, pose);
+      if (scene.textures.exists(targetKey)) continue;
+      // `recolorByKeyExcess` moves the anti-aliased edge pixels along with the shirt, so no rim of
+      // the source colour is left behind and nothing bleeds into skin, hair or the eyes' whites.
+      const canvas = withSourceImage(scene, sourceKey, (source) =>
+        recolorByKeyExcess(source, from, to, "blue-over-red")
+      );
+      if (canvas) scene.textures.addCanvas(targetKey, canvas);
+    }
+  }
+
+  for (const character of ["fire-3d", "ice-3d"] as const) {
+    const element = character === "fire-3d" ? "fire" : "ice";
+    for (const animation of STRIP_ANIMATIONS) {
+      const sourceKey = stripSourceKey(element, animation);
+      const targetKey = characterTexture(character, animation);
+      // 3D strips are pre-coloured, so the loaded sprite sheet is simply re-keyed to the
+      // character-pose name every other texture uses (`char-fire-3d-idle`). Re-keying keeps the
+      // parsed frames instead of uploading the strip a second time.
+      if (!scene.textures.exists(targetKey) && scene.textures.exists(sourceKey)) {
+        scene.textures.renameTexture(sourceKey, targetKey);
+      }
+      const key = stripAnimationKey(character, animation);
+      if (scene.anims.exists(key) || !scene.textures.exists(targetKey)) continue;
+      const meta = readStripMeta(scene, stripMetaKey(element, animation));
+      if (!meta) continue;
+      scene.anims.create({
+        key,
+        frames: scene.anims.generateFrameNumbers(targetKey, {
+          start: 0,
+          end: Math.max(0, meta.frames - 1)
+        }),
+        frameRate: meta.fps,
+        repeat: animation === "idle" || animation === "run" ? -1 : 0
+      });
     }
   }
 }
 
-function recolorTexture(
+/** Run a recolouring helper on a loaded image, returning `null` when the source is unusable. */
+function withSourceImage(
   scene: Phaser.Scene,
   sourceKey: string,
-  swaps: Record<string, readonly [number, number, number]>
+  fn: (source: HTMLImageElement | HTMLCanvasElement) => HTMLCanvasElement
 ): HTMLCanvasElement | null {
-  const source = scene.textures.get(sourceKey).getSourceImage() as HTMLImageElement | null;
-  if (!source || !source.width) return null;
-  const canvas = document.createElement("canvas");
-  canvas.width = source.width;
-  canvas.height = source.height;
-  const context = canvas.getContext("2d");
-  if (!context) return null;
-  context.drawImage(source, 0, 0);
-  const image = context.getImageData(0, 0, canvas.width, canvas.height);
-  const pixels = image.data;
-  for (let index = 0; index < pixels.length; index += 4) {
-    if (pixels[index + 3] === 0) continue;
-    const hex = ((pixels[index]! << 16) | (pixels[index + 1]! << 8) | pixels[index + 2]!)
-      .toString(16)
-      .padStart(6, "0");
-    const swap = swaps[hex];
-    if (!swap) continue;
-    pixels[index] = swap[0];
-    pixels[index + 1] = swap[1];
-    pixels[index + 2] = swap[2];
-  }
-  context.putImageData(image, 0, 0);
-  return canvas;
+  const source = scene.textures.get(sourceKey).getSourceImage();
+  if (!(source instanceof HTMLImageElement || source instanceof HTMLCanvasElement)) return null;
+  if (!source.width) return null;
+  return fn(source);
+}
+
+function hex(value: string): Rgb {
+  const number = Number.parseInt(value.slice(1), 16);
+  return [(number >> 16) & 255, (number >> 8) & 255, number & 255] as const;
 }
 
 /** True when the ice textures actually finished loading (guards the room-preview scene). */

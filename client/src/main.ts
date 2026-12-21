@@ -1,7 +1,7 @@
 import Phaser from "phaser";
 import "./style.css";
 import { io } from "socket.io-client";
-import { PROTOCOL_VERSION, type Element } from "@forest-ice-fire/shared";
+import { PROTOCOL_VERSION, type Character } from "@forest-ice-fire/shared";
 import { createAppStore, type ScreenState } from "./app/store";
 import {
   clearRoomSession,
@@ -73,40 +73,51 @@ const runtime = createRuntime({
   game
 });
 
-const overlay = createOverlayController(root, store, {
-  createRoom(displayName, element) {
-    savePreferences(localStorage, { displayName, element });
-    screenController.createRoom(displayName, element);
+const overlay = createOverlayController(
+  root,
+  store,
+  {
+    createRoom(displayName, element) {
+      savePreferences(localStorage, { displayName, element });
+      screenController.createRoom(displayName, element);
+    },
+    joinRoom(roomCode, displayName, element) {
+      savePreferences(localStorage, { displayName, element });
+      screenController.joinRoom(roomCode, displayName, element);
+    },
+    selectCharacter(character: Character) {
+      screenController.selectCharacter(character);
+    },
+    setReady(ready) {
+      screenController.setReady(ready);
+    },
+    leaveRoom: () => screenController.leaveRoom(),
+    togglePause() {
+      const state = store.getState();
+      if (state.room && state.snapshot?.phase === "playing") {
+        connection.emit("pause:request", {
+          protocolVersion: PROTOCOL_VERSION,
+          roomId: state.room.roomId
+        });
+      } else if (state.room && state.snapshot?.phase === "paused") {
+        connection.emit("pause:request", {
+          protocolVersion: PROTOCOL_VERSION,
+          roomId: state.room.roomId
+        });
+      }
+    },
+    restart: () => screenController.confirmRestart(),
+    confirmRestart: () => screenController.confirmRestart(),
+    cancelRestart: () => screenController.cancelRestart()
   },
-  joinRoom(roomCode, displayName, element) {
-    savePreferences(localStorage, { displayName, element });
-    screenController.joinRoom(roomCode, displayName, element);
-  },
-  selectElement(element: Element) {
-    screenController.selectElement(element);
-  },
-  setReady(ready) {
-    screenController.setReady(ready);
-  },
-  leaveRoom: () => screenController.leaveRoom(),
-  togglePause() {
-    const state = store.getState();
-    if (state.room && state.snapshot?.phase === "playing") {
-      connection.emit("pause:request", {
-        protocolVersion: PROTOCOL_VERSION,
-        roomId: state.room.roomId
-      });
-    } else if (state.room && state.snapshot?.phase === "paused") {
-      connection.emit("pause:request", {
-        protocolVersion: PROTOCOL_VERSION,
-        roomId: state.room.roomId
-      });
+  {
+    // The stage is `display: none` while the lobby shows, so Phaser's FIT scale has to
+    // recompute the canvas size as soon as the frame becomes visible again.
+    onStageVisibilityChange(visible) {
+      if (visible) game.scale.refresh();
     }
-  },
-  restart: () => screenController.confirmRestart(),
-  confirmRestart: () => screenController.confirmRestart(),
-  cancelRestart: () => screenController.cancelRestart()
-});
+  }
+);
 
 const connection = createTypedConnection(store, {
   serverUrl,

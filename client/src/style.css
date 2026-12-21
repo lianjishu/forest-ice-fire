@@ -1,13 +1,102 @@
+@font-face {
+  font-family: "FIF Serif";
+  src: url("/fonts/serif-500.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "FIF Serif";
+  src: url("/fonts/serif-700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "FIF Serif";
+  src: url("/fonts/serif-900.woff2") format("woff2");
+  font-weight: 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "FIF Sans";
+  src: url("/fonts/sans-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "FIF Sans";
+  src: url("/fonts/sans-500.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "FIF Sans";
+  src: url("/fonts/sans-700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "FIF Mono";
+  src: url("/fonts/mono-500.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "FIF Mono";
+  src: url("/fonts/mono-700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
 :root {
-  color-scheme: dark;
-  font-family: Inter, "Segoe UI", system-ui, sans-serif;
-  color: #edf5ef;
-  background: #081310;
-  font-synthesis: none;
+  color-scheme: light;
+
+  /* Sky and ground come from the in-game forest level (redux-art.ts). */
+  --sky-top: #7fc9d9;
+  --sky-bottom: #c9ebd4;
+  --ridge-far: #4e7f5c;
+  --ridge-mid: #376b4a;
+  --ridge-near: #24503a;
+
+  /* Accent follows the selected element. `--accent` is the approved fill colour;
+     `--accent-strong` and `--accent-text` are the same hue darkened far enough to carry
+     white button text and to reach 4.5:1 on the bright sky. All five are tweened on :root
+     by anime.js, so no other selector may redeclare them. */
+  --accent: #d9541a;
+  --accent-soft: #fde9dc;
+  --accent-ink: #3a1404;
+  --accent-strong: #c14a17;
+  --accent-text: #862a05;
+
+  --ink: #0e2419;
+  --ink-muted: #2f4a3d;
+  --card: #fbfdf8;
+  --card-line: #cfe0d2;
+  --field: #ffffff;
+  --field-line: #b9cfc0;
+  --page-gold: #5f3d05;
+  --fire: #d9541a;
+  --ice: #1678a8;
+  --fire-text: #862a05;
+  --ice-text: #0c4e6f;
+
+  --font-serif: "FIF Serif", "Noto Serif SC", "Songti SC", serif;
+  --font-sans: "FIF Sans", "Noto Sans SC", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "FIF Mono", "JetBrains Mono", ui-monospace, monospace;
+
+  /* Dark-surface tokens for the in-game stage, which keeps its dark palette. */
   --muted: #91a89e;
   --line: #7b998b;
   --gold: #e6bc74;
   --mint: #a6e5c1;
+}
+
+/* Static fallback for the tweened accent, used before the module runs or if it fails. */
+:root[data-element="ice"] {
+  --accent: #1678a8;
+  --accent-soft: #dff2fb;
+  --accent-ink: #06283a;
+  --accent-strong: #14709d;
+  --accent-text: #0c4e6f;
 }
 
 * {
@@ -16,60 +105,70 @@
 [hidden] {
   display: none !important;
 }
+
+html,
+body {
+  height: 100%;
+}
+
 body {
   margin: 0;
   min-width: 960px;
-  min-height: 100vh;
-  background:
-    radial-gradient(ellipse at 10% 0%, #1c4032 0, transparent 42%),
-    radial-gradient(ellipse at 100% 100%, #153039 0, transparent 38%), #081310;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  background: linear-gradient(180deg, var(--sky-top), var(--sky-bottom));
 }
-button,
-input {
-  font: inherit;
+
+/* The ridge SVG is the backdrop; it sits behind the shell and is pinned to the bottom third
+   so the sky stays clear behind the text and the card. */
+.ridges {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 46vh;
+  min-height: 300px;
+  z-index: 0;
 }
-button {
-  cursor: pointer;
+.ridge-far {
+  fill: var(--ridge-far);
 }
-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
+.ridge-mid {
+  fill: var(--ridge-mid);
 }
-button:focus-visible,
-input:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 3px;
+.ridge-near {
+  fill: var(--ridge-near);
+}
+.sun {
+  fill: #fff6d8;
+  opacity: 0.85;
 }
 
 .app-shell {
-  width: min(1220px, calc(100% - 64px));
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: min(1180px, calc(100% - 72px));
+  min-height: 100%;
   margin: 0 auto;
-  padding: 24px 0 18px;
+  padding: 26px 0 18px;
 }
+
 .topbar {
   display: flex;
   align-items: center;
-  gap: 24px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--line);
-}
-.brand {
-  color: #f4f3e8;
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.18em;
-  text-decoration: none;
-}
-.brand span {
-  color: var(--gold);
-  padding: 0 3px;
+  gap: 22px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #ffffff7a;
 }
 .connection-status {
   margin-left: auto;
-  color: var(--muted);
+  color: var(--ink-muted);
   font-size: 12px;
-  letter-spacing: 0.08em;
+  font-weight: 500;
+  letter-spacing: 0.06em;
 }
 .connection-status::before {
   content: "";
@@ -78,129 +177,126 @@ a:focus-visible {
   height: 7px;
   margin-right: 8px;
   border-radius: 50%;
-  background: #d9a95f;
+  background: #b47a1c;
+  box-shadow: 0 0 0 4px #b47a1c33;
 }
 .connection-status[data-connection="connected"]::before {
-  background: #7ee0a7;
-  box-shadow: 0 0 12px #7ee0a766;
+  background: #2f9e5f;
+  box-shadow: 0 0 0 4px #2f9e5f33;
 }
 .connection-status[data-connection="fatal"]::before {
-  background: #ff8d7b;
-}
-.protocol-badge {
-  color: #8ba99a;
-  font-size: 11px;
-  letter-spacing: 0.05em;
-}
-.protocol-badge span {
-  color: var(--gold);
-  padding: 0 5px;
+  background: #c0392b;
+  box-shadow: 0 0 0 4px #c0392b33;
 }
 
-.lobby-view {
+/* Lobby */
+.lobby {
   display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
-  gap: 72px;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 64px;
   align-items: center;
-  min-height: 590px;
-  padding: 48px 24px;
+  flex: 1;
+  min-height: 0;
+  padding: 32px 0 24px;
 }
-.eyebrow {
-  margin: 0 0 18px;
-  color: var(--gold);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: 0.2em;
-}
+
 h1 {
   margin: 0;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: clamp(42px, 4.3vw, 66px);
-  font-weight: 500;
-  line-height: 1.14;
-  letter-spacing: -0.035em;
+  font-family: var(--font-serif);
+  font-size: clamp(44px, 4.6vw, 70px);
+  font-weight: 700;
+  line-height: 1.16;
+  letter-spacing: 0.01em;
+  color: var(--ink);
 }
 h1 em {
-  color: var(--mint);
-  font-weight: 400;
+  color: var(--accent-text);
+  font-style: normal;
+  font-weight: 700;
+  transition: color 450ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 .lobby-description {
-  max-width: 510px;
+  max-width: 470px;
   margin: 26px 0;
-  color: #a8bdb3;
+  color: var(--ink-muted);
   font-size: 15px;
   line-height: 1.9;
 }
-.feature-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.feature-row span {
-  padding: 7px 12px;
-  border: 1px solid #345044;
-  border-radius: 99px;
-  color: #91b3a1;
-  font-size: 11px;
-}
+
 .lobby-card {
   padding: 30px;
-  border: 1px solid #355347;
-  border-radius: 16px;
-  background: linear-gradient(145deg, #13271ff2, #0d1d19f2);
-  box-shadow: 0 30px 80px #0005;
+  border: 1px solid var(--card-line);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow:
+    0 30px 70px #0d2a1b2e,
+    0 2px 0 #ffffff inset;
 }
 .card-heading {
   display: flex;
   gap: 14px;
   align-items: center;
-  margin-bottom: 25px;
+  margin-bottom: 24px;
 }
 .step-mark {
   display: grid;
   place-items: center;
   width: 38px;
   height: 38px;
-  border: 1px solid #6e6b48;
+  border: 1px solid var(--accent);
   border-radius: 50%;
-  color: var(--gold);
-  font:
-    12px Georgia,
-    serif;
+  color: var(--accent-text);
+  font: 500 12px var(--font-mono);
+  transition:
+    border-color 450ms cubic-bezier(0.4, 0, 0.2, 1),
+    color 450ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 h2 {
   margin: 0;
-  font-family: Georgia, "Songti SC", serif;
-  font-size: 27px;
-  font-weight: 500;
+  font-family: var(--font-serif);
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--ink);
 }
 .card-heading p {
   margin: 5px 0 0;
-  color: var(--muted);
+  color: var(--ink-muted);
   font-size: 12px;
 }
 .field-label,
 .element-picker legend {
   display: block;
   margin: 16px 0 8px;
-  color: #bfd0c7;
+  color: var(--ink);
   font-size: 12px;
+  font-weight: 500;
 }
 input:not([type="radio"]) {
   width: 100%;
   height: 44px;
   padding: 0 13px;
-  border: 1px solid #365348;
-  border-radius: 7px;
-  color: #f4f7f2;
-  background: #091712;
+  border: 1px solid var(--field-line);
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--field);
+  font: inherit;
 }
 input::placeholder {
-  color: #8ba99a;
+  color: #55705f;
 }
 input:focus {
-  border-color: #8cbb9e;
+  border-color: var(--accent);
 }
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--page-gold);
+  outline-offset: 3px;
+}
+.stage-wrap button:focus-visible {
+  outline-color: var(--gold);
+}
+
 .element-picker {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -216,20 +312,22 @@ input:focus {
   align-items: center;
   gap: 10px;
   padding: 12px;
-  border: 1px solid #304b40;
-  border-radius: 8px;
+  border: 1px solid var(--field-line);
+  border-radius: 10px;
+  background: var(--field);
   cursor: pointer;
 }
 .element-option:has(input:checked) {
-  border-color: var(--gold);
-  background: #e6bc740b;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent) inset;
 }
 .element-option input {
   position: absolute;
   opacity: 0;
 }
 .element-option:has(input:focus-visible) {
-  outline: 2px solid var(--gold);
+  outline: 2px solid var(--page-gold);
   outline-offset: 2px;
 }
 .element-symbol {
@@ -238,57 +336,67 @@ input:focus {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: #482d20;
-  color: #ffb282;
-  font-family: Georgia, serif;
+  background: #fde3d2;
+  color: var(--fire-text);
+  font-family: var(--font-serif);
+  font-weight: 700;
 }
 .ice .element-symbol {
-  color: #b9e8ff;
-  background: #193947;
+  background: #d9effa;
+  color: var(--ice-text);
 }
 .element-option strong,
 .element-option small {
   display: block;
 }
 .element-option strong {
+  color: var(--ink);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
 }
 .element-option small {
   margin-top: 3px;
-  color: var(--muted);
+  color: var(--ink-muted);
   font-size: 10px;
 }
+
 .button {
   min-height: 42px;
   padding: 10px 17px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 9px;
+  font: inherit;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 700;
+  cursor: pointer;
 }
 .button.primary {
-  color: #172219;
-  background: var(--mint);
+  color: #ffffff;
+  background: var(--accent-strong);
+  transition: background 450ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 .button.primary:hover:not(:disabled) {
-  background: #c1f2d4;
+  filter: brightness(1.08);
 }
 .button.secondary {
-  border-color: #416054;
-  color: #d7e7dc;
-  background: #172b23;
+  border-color: var(--field-line);
+  color: var(--ink);
+  background: var(--field);
 }
 .button.ghost {
   border-color: #345046;
-  color: #9db7a9;
-  background: transparent;
+  color: #d7e7dc;
+  background: #172b23;
+}
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 #create-room {
-  width: 100%;
-  margin-top: 20px;
   display: flex;
   justify-content: space-between;
+  width: 100%;
+  margin-top: 20px;
 }
 .button.compact {
   min-height: 34px;
@@ -300,7 +408,7 @@ input:focus {
   align-items: center;
   gap: 10px;
   margin: 18px 0 4px;
-  color: #8ba99a;
+  color: var(--ink-muted);
   font-size: 10px;
 }
 .divider::before,
@@ -308,22 +416,89 @@ input:focus {
   content: "";
   height: 1px;
   flex: 1;
-  background: #7b998b;
+  background: var(--field-line);
 }
 .join-row {
   display: grid;
-  grid-template-columns: 1fr 82px;
+  grid-template-columns: 1fr 84px;
   gap: 8px;
 }
 #room-code {
-  letter-spacing: 0.2em;
+  font-family: var(--font-mono);
+  letter-spacing: 0.22em;
   text-transform: uppercase;
 }
 .card-note {
   margin: 16px 0 0;
-  color: #8ba99a;
+  color: var(--ink-muted);
   font-size: 10px;
   text-align: center;
+}
+
+/* Loading panel sits in the gap under the lobby, never over the form. The near-opaque
+   background keeps its text readable whatever the backdrop behind it is. */
+.loader {
+  width: min(520px, 100%);
+  margin: 0 auto;
+  padding: 14px 18px 12px;
+  border: 1px solid #ffffff8f;
+  border-radius: 14px;
+  background: #fffffff2;
+  backdrop-filter: blur(6px);
+}
+.loader-stages {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 9px;
+}
+.loader-stage {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  transition: color 320ms ease;
+}
+.loader-stage.is-lit {
+  color: var(--accent-text);
+}
+.loader-track {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #0e24191f;
+}
+.loader-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 99px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: background 450ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.loader-text {
+  margin: 9px 0 0;
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+.loader-percent {
+  display: inline-block;
+  min-width: 2.2em;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  text-align: right;
+}
+
+.eyebrow {
+  margin: 0 0 18px;
+  color: var(--page-gold);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
 }
 
 .room-view {
@@ -343,6 +518,7 @@ input:focus {
   margin: 0;
 }
 .room-title strong {
+  font-family: var(--font-mono);
   font-size: 24px;
   letter-spacing: 0.18em;
 }
@@ -356,17 +532,25 @@ input:focus {
   padding: 3px;
   border: 1px solid #345046;
   border-radius: 8px;
+  background: #172b23;
 }
 .element-switch button {
   min-width: 48px;
   border: 0;
   border-radius: 5px;
-  color: #8ba99a;
+  color: #d7e7dc;
   background: transparent;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
 }
 .element-switch button[aria-pressed="true"] {
-  color: #142018;
-  background: var(--mint);
+  color: #ffffff;
+  background: var(--accent-strong);
+}
+.element-switch button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 .player-strip {
   display: grid;
@@ -380,27 +564,25 @@ input:focus {
   gap: 14px;
   min-height: 78px;
   padding: 14px 18px;
-  border: 1px solid #2d493d;
-  border-radius: 10px;
-  background: #10221bcc;
+  border: 1px solid var(--card-line);
+  border-radius: 12px;
+  background: #fbfdf8f2;
 }
 .player-seat[data-element="fire"] {
-  border-left: 3px solid #e99462;
+  border-left: 3px solid var(--fire);
 }
 .player-seat[data-element="ice"] {
-  border-right: 3px solid #83d2ed;
+  border-right: 3px solid var(--ice);
 }
 .player-glyph {
   display: grid;
   place-items: center;
   width: 42px;
   height: 42px;
-  border: 1px solid #3d5d4e;
+  border: 1px solid var(--field-line);
   border-radius: 8px;
-  color: #9cb9a9;
-  font:
-    12px Georgia,
-    serif;
+  color: var(--ink-muted);
+  font: 12px var(--font-mono);
 }
 .player-seat strong {
   display: inline-block;
@@ -408,20 +590,150 @@ input:focus {
   font-size: 14px;
 }
 .player-seat span {
-  color: var(--gold);
+  color: var(--fire-text);
   font-size: 12px;
+  font-weight: 700;
+}
+.player-seat[data-element="ice"] span {
+  color: var(--ice-text);
 }
 .player-seat small {
   display: block;
   margin-top: 4px;
-  color: #809c8e;
+  color: var(--ink-muted);
   font-size: 10px;
 }
 .versus {
-  color: #8ba99a;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: 0.15em;
   text-align: center;
+}
+.character-panel {
+  margin-top: 14px;
+  padding: 10px 14px 12px;
+  border: 1px solid #2d493d;
+  border-radius: 12px;
+  background: #0d1d19cc;
+}
+.character-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+.character-panel h2 {
+  margin: 0;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+}
+.character-panel-hint {
+  margin: 0;
+  color: #91a89e;
+  font-size: 11px;
+}
+.character-grid {
+  display: grid;
+  gap: 8px;
+}
+.character-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.character-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid #2d493d;
+  border-radius: 10px;
+  color: #edf5ef;
+  background: #10221b;
+  text-align: left;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+.character-card:hover:not(:disabled) {
+  border-color: #507a66;
+  background: #142a21;
+}
+.character-preview {
+  flex: none;
+  width: 64px;
+  height: 80px;
+  border: 1px solid #233b32;
+  border-radius: 6px;
+  background: radial-gradient(circle at 50% 65%, #1a3a2d 0, #0c1a15 72%);
+}
+.character-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.character-name {
+  color: #f4f3e8;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.character-card[data-element="fire"]:not([aria-pressed="true"]) .character-name {
+  color: #ffb282;
+}
+.character-card[data-element="ice"]:not([aria-pressed="true"]) .character-name {
+  color: #b9e8ff;
+}
+.character-status {
+  min-height: 14px;
+  color: #91a89e;
+  font-size: 11px;
+  line-height: 1.3;
+}
+.character-card[data-opponent="true"] .character-status {
+  color: var(--gold);
+}
+.character-card[aria-pressed="true"] {
+  border-color: var(--gold);
+  background: linear-gradient(135deg, #2a2a1d, #182a20);
+  box-shadow:
+    0 0 0 1px #e6bc7433,
+    0 0 18px #e6bc7418;
+}
+.character-card[aria-pressed="true"] .character-name {
+  color: #f6d9a4;
+}
+.character-card:disabled {
+  opacity: 1;
+  cursor: not-allowed;
+  border-color: #243a30;
+  background: #0c1a15;
+}
+.character-card:disabled .character-name {
+  color: #a9bdb2;
+}
+.character-card:disabled .character-status {
+  color: #91a89e;
+}
+.character-card:disabled .character-preview {
+  opacity: 0.5;
+}
+.character-card[aria-pressed="true"]:disabled {
+  border-color: #6e6547;
+  background: #131f19;
+  box-shadow: none;
+}
+.character-card[aria-pressed="true"]:disabled .character-name {
+  color: #d9c79f;
+}
+.character-card[data-opponent="true"]:disabled .character-status {
+  color: #d8b878;
 }
 
 .stage-wrap {
@@ -482,10 +794,10 @@ input:focus {
   color: #c0d5c8;
 }
 .hud-player-element {
-  color: #8ba99a;
+  color: var(--muted);
 }
 .hud-room {
-  color: #8ba99a;
+  color: var(--muted);
 }
 .hud-room strong {
   color: var(--gold);
@@ -498,7 +810,7 @@ kbd {
   padding: 2px 5px;
   border: 1px solid #4a6558;
   border-radius: 3px;
-  color: #8ba99a;
+  color: var(--muted);
   font-size: 9px;
 }
 .stage-overlay {
@@ -515,14 +827,16 @@ kbd {
 .stage-overlay p {
   color: #9ab2a5;
 }
+.stage-overlay .eyebrow {
+  color: var(--gold);
+}
 .countdown strong {
   color: var(--mint);
-  font:
-    120px Georgia,
-    serif;
+  font: 120px var(--font-serif);
   line-height: 1;
 }
 .panel-overlay h2 {
+  color: #edf5ef;
   font-size: 44px;
 }
 .panel-overlay .button {
@@ -538,31 +852,36 @@ kbd {
   animation: spin 1s linear infinite;
 }
 .panel-overlay small {
-  color: #8ba99a;
+  color: var(--muted);
 }
 @keyframes spin {
   to {
     transform: rotate(360deg);
   }
 }
+/* The protocol notice lives in the lobby flow, not inside the stage, so it stays visible
+   while the stage is hidden. On a fatal error the stage is deliberately left visible and the
+   notice sits under it. */
 .notice-error {
-  position: absolute;
-  top: 60px;
-  left: 50%;
-  width: min(520px, 90%);
-  transform: translateX(-50%);
-  padding: 14px 18px;
-  border: 1px solid #a06451;
-  border-radius: 8px;
-  background: #2e1b16f5;
+  width: min(560px, 100%);
+  margin: 0 auto 18px;
+  padding: 13px 18px;
+  border: 1px solid #d98a6a;
+  border-radius: 12px;
+  background: #fff4ee;
+  box-shadow: 0 10px 30px #7a2a0f1f;
 }
 .notice-error strong {
-  color: #ffc09e;
+  display: block;
+  margin-bottom: 4px;
+  color: #a23a12;
+  font-size: 13px;
 }
 .notice-error p {
-  margin: 6px 0 0;
-  color: #e7b7a4;
-  font-size: 12px;
+  margin: 0;
+  color: #5c2410;
+  font-size: 13px;
+  line-height: 1.6;
 }
 .result-actions {
   display: flex;
@@ -592,16 +911,130 @@ kbd {
 .result-stats li span:last-child {
   color: #c0d5c8;
 }
-.footer {
-  display: flex;
-  justify-content: space-between;
-  padding-top: 15px;
-  color: #8ba99a;
-  font-size: 10px;
-  letter-spacing: 0.08em;
+
+/* Pre-entrance state: hidden until the module takes over, so nothing flashes before first paint.
+   `.js-boot` is set synchronously in <head> and removed once the timeline owns the properties.
+   A 2.5 s timeout in the page also removes it, so a failed module never blanks the page. */
+.js-boot h1,
+.js-boot .lobby-description,
+.js-boot .lobby-card,
+.js-boot .loader,
+.js-boot .ridge,
+.js-boot .sun {
+  opacity: 0;
 }
+.js-boot .ridge {
+  transform: translateY(220px);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .spinner {
     animation: none;
+  }
+  .character-card {
+    transition: none;
+  }
+  h1 em,
+  .step-mark,
+  .button.primary,
+  .loader-fill,
+  .loader-stage {
+    transition: none;
+  }
+}
+
+/* Short viewports: tighten the home view so the loader never overlaps the card's bottom edge.
+   Kept last so these rules win over the base ones above at equal specificity. */
+@media (max-height: 820px) {
+  .app-shell {
+    padding: 18px 0 12px;
+  }
+  .topbar {
+    padding-bottom: 12px;
+  }
+  .lobby {
+    padding: 16px 0 12px;
+  }
+  .lobby-card {
+    padding: 22px 26px;
+  }
+  .card-heading {
+    margin-bottom: 16px;
+  }
+  .field-label,
+  .element-picker legend {
+    margin: 12px 0 6px;
+  }
+  #create-room {
+    margin-top: 14px;
+  }
+  .divider {
+    margin: 12px 0 2px;
+  }
+  .card-note {
+    margin-top: 10px;
+  }
+  .loader {
+    padding: 10px 16px 8px;
+  }
+}
+
+/* Very short viewports (a small window, or a browser with a tall chrome): shrink the type and
+   the card so the loader keeps a clear gap under the card. */
+@media (max-height: 680px) {
+  .app-shell {
+    padding: 12px 0 8px;
+  }
+  .topbar {
+    padding-bottom: 8px;
+  }
+  .lobby {
+    padding: 10px 0 8px;
+  }
+  h1 {
+    font-size: clamp(34px, 3.6vw, 52px);
+  }
+  .lobby-description {
+    margin: 16px 0;
+    font-size: 14px;
+    line-height: 1.7;
+  }
+  .lobby-card {
+    padding: 16px 22px;
+  }
+  .card-heading {
+    margin-bottom: 10px;
+  }
+  .field-label,
+  .element-picker legend {
+    margin: 9px 0 5px;
+  }
+  input:not([type="radio"]) {
+    height: 38px;
+  }
+  .element-option {
+    padding: 8px 10px;
+  }
+  .button {
+    min-height: 38px;
+    padding: 8px 15px;
+  }
+  #create-room {
+    margin-top: 10px;
+  }
+  .divider {
+    margin: 8px 0 0;
+  }
+  .card-note {
+    margin-top: 8px;
+  }
+  .loader {
+    padding: 8px 14px 6px;
+  }
+  .loader-stages {
+    margin-bottom: 6px;
+  }
+  .loader-text {
+    margin-top: 6px;
   }
 }

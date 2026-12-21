@@ -1,4 +1,5 @@
 import type {
+  Character,
   ClientEventName,
   ClientEventPayloads,
   Element,
@@ -94,13 +95,13 @@ export class ScreenController {
     });
   }
 
-  selectElement(element: Element): void {
+  selectCharacter(character: Character): void {
     const room = this.store.getState().room;
     if (room)
-      this.commands.emit("room:select-element", {
+      this.commands.emit("room:select-character", {
         protocolVersion: PROTOCOL_VERSION,
         roomId: room.roomId,
-        element
+        character
       });
   }
 

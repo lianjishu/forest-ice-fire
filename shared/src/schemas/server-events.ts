@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  CharacterSchema,
   ConnectionStateSchema,
   ElementSchema,
   LevelAttemptIdSchema,
@@ -20,6 +21,7 @@ export const RoomPlayerSchema = z.strictObject({
   playerId: PlayerIdSchema,
   displayName: z.string().min(1).max(24),
   element: ElementSchema,
+  character: CharacterSchema,
   ready: z.boolean(),
   connectionState: ConnectionStateSchema,
   connectionEpoch: z.number().int().min(0).max(2_147_483_647)
@@ -223,6 +225,7 @@ export const ProtocolErrorSchema = z.strictObject({
     "NOT_ROOM_MEMBER",
     "INVALID_STATE",
     "ELEMENT_TAKEN",
+    "CHARACTER_TAKEN",
     "RATE_LIMITED",
     "STALE_EPOCH",
     "INPUT_SEQUENCE_GAP",

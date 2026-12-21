@@ -13,13 +13,23 @@ export interface OverlayController {
   dispose(): void;
 }
 
+export interface OverlayControllerOptions {
+  /** Forwarded to the lobby view; see `LobbyViewOptions`. */
+  onStageVisibilityChange?(visible: boolean): void;
+}
+
 export function createOverlayController(
   root: HTMLElement,
   store: AppStore,
-  commands: UiCommands
+  commands: UiCommands,
+  options: OverlayControllerOptions = {}
 ): OverlayController {
   const views: UiView[] = [
-    createLobbyView(root.querySelector<HTMLElement>("#lobby-view")!, commands),
+    createLobbyView(root.querySelector<HTMLElement>("#lobby-view")!, commands, {
+      ...(options.onStageVisibilityChange
+        ? { onStageVisibilityChange: options.onStageVisibilityChange }
+        : {})
+    }),
     createRoomView(root.querySelector<HTMLElement>("#room-view")!, commands),
     createHudView(root.querySelector<HTMLElement>("#hud-view")!, commands),
     createPauseView(root.querySelector<HTMLElement>("#pause-view")!, commands),

@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { computeLevelHash, getLevel, type Level } from "@forest-ice-fire/shared";
+import { computeLevelHash, getLevel, type Character, type Level } from "@forest-ice-fire/shared";
 import type { AppStore } from "../app/store";
 import { StateRenderer, snapshotToRenderPlayers, type RenderFrame } from "./state-renderer";
 import { createSharedCameraController, type SharedCameraController } from "./shared-camera";
@@ -84,14 +84,22 @@ export class GameplayScene extends Phaser.Scene {
           .setAlpha(0.7);
       }
     }
-    const elements = new Map(
-      state?.room?.players.map((player) => [player.playerId, player.element] as const) ?? []
+    const characters = new Map<string, Character>(
+      state?.room?.players.map((player) => [player.playerId, player.character] as const) ?? []
     );
     const renderFrame = this.registry.get("renderFrame") as RenderFrame | undefined;
     if (renderFrame?.level.id === snapshot.levelId) {
       this.lastPlayers = renderFrame.players;
     } else {
-      this.lastPlayers = snapshotToRenderPlayers(snapshot, state?.localPlayerId ?? null, elements);
+      this.lastPlayers = snapshotToRenderPlayers(
+        snapshot,
+        state?.localPlayerId ?? null,
+        characters
+      );
+    }
+    if (snapshot.phase === "level-cleared") {
+      // The level-cleared phase carries no per-player flag, so the cheer is derived here.
+      this.lastPlayers = this.lastPlayers.map((player) => ({ ...player, cheering: true }));
     }
     this.stateRenderer.updatePlayers(
       this.lastPlayers,

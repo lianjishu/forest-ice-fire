@@ -22,6 +22,7 @@ function room(revision = 1): RoomState {
         playerId: "p1",
         displayName: "Host",
         element: "fire",
+        character: "fire-kenney",
         ready: false,
         connectionState: "connected",
         connectionEpoch: 1
@@ -327,5 +328,22 @@ describe("screen controller", () => {
       retryable: true
     });
     expect(store.getState()).toMatchObject({ screen: "room", error: { code: "RATE_LIMITED" } });
+  });
+
+  it("emits room:select-character with the chosen character", () => {
+    const { store, controller, emit } = setup();
+    store.setState({ room: room() });
+    controller.selectCharacter("ice-adventurer");
+    expect(emit).toHaveBeenCalledWith("room:select-character", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: "room",
+      character: "ice-adventurer"
+    });
+  });
+
+  it("does not emit a character selection without a room", () => {
+    const { controller, emit } = setup();
+    controller.selectCharacter("fire-3d");
+    expect(emit).not.toHaveBeenCalled();
   });
 });

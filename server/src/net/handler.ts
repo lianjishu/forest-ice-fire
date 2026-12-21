@@ -42,6 +42,7 @@ const CONTROL_EVENTS = new Set<ClientEventName>([
   "sync:resync-request",
   "pause:request",
   "match:restart-request",
+  "room:select-character",
   "room:select-element",
   "room:ready",
   "room:leave"
@@ -88,6 +89,8 @@ function parseClientRequest(event: ClientEventName, payload: unknown): ParsedCli
       return { event, payload: parseClientEvent(event, payload) };
     case "room:leave":
       return { event, payload: parseClientEvent(event, payload) };
+    case "room:select-character":
+      return { event, payload: parseClientEvent(event, payload) };
     case "room:select-element":
       return { event, payload: parseClientEvent(event, payload) };
     case "room:ready":
@@ -111,6 +114,7 @@ const ERROR_MESSAGES: Record<RoomError["code"], string> = {
   NOT_ROOM_MEMBER: "Not a member of this room",
   INVALID_STATE: "Action is not valid in the current state",
   ELEMENT_TAKEN: "That element is already taken",
+  CHARACTER_TAKEN: "That character is already taken",
   STALE_EPOCH: "Stale connection epoch",
   INPUT_SEQUENCE_GAP: "Input sequence gap; resynchronization required",
   RATE_LIMITED: "Too many requests"
@@ -327,12 +331,18 @@ export function installNetwork(
                   playerId: session.playerId,
                   displayName: request.payload.displayName,
                   preferredElement: request.payload.preferredElement,
+                  ...(request.payload.preferredCharacter !== undefined
+                    ? { preferredCharacter: request.payload.preferredCharacter }
+                    : {}),
                   socketId: socket.id
                 })
               : rooms.join({
                   roomCode: request.payload.roomCode,
                   displayName: request.payload.displayName,
                   preferredElement: request.payload.preferredElement,
+                  ...(request.payload.preferredCharacter !== undefined
+                    ? { preferredCharacter: request.payload.preferredCharacter }
+                    : {}),
                   ...(reconnecting ? { reconnectToken: reconnectToken! } : {}),
                   ...(reconnecting ? {} : { playerId: session.playerId }),
                   socketId: socket.id
@@ -387,6 +397,9 @@ export function installNetwork(
 
         const { session, room } = requireRoom(socket, request.payload.roomId);
         switch (request.event) {
+          case "room:select-character":
+            room.selectCharacter(session.playerId, request.payload.character);
+            break;
           case "room:select-element":
             room.selectElement(session.playerId, request.payload.element);
             break;

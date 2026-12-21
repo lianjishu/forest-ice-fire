@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type Phaser from "phaser";
-import { LEVELS, type Level } from "@forest-ice-fire/shared";
+import { LEVELS, type Character, type Level } from "@forest-ice-fire/shared";
 import { StateRenderer } from "./state-renderer";
 import type { RenderPlayer } from "./render-state";
 
@@ -24,15 +24,25 @@ interface FakeGraphics {
   fillStyle: ReturnType<typeof vi.fn>;
   fillRect: ReturnType<typeof vi.fn>;
   fillCircle: ReturnType<typeof vi.fn>;
+  fillEllipse: ReturnType<typeof vi.fn>;
   fillTriangle: ReturnType<typeof vi.fn>;
   lineStyle: ReturnType<typeof vi.fn>;
   strokeRect: ReturnType<typeof vi.fn>;
   setDepth: ReturnType<typeof vi.fn>;
   setScrollFactor: ReturnType<typeof vi.fn>;
+  setVisible: ReturnType<typeof vi.fn>;
+  setAlpha: ReturnType<typeof vi.fn>;
+  destroy: ReturnType<typeof vi.fn>;
 }
 
-interface FakeImage {
+interface FakeSprite {
+  kind: "image" | "sprite";
   texture: { key: string };
+  frame: { name: string | number };
+  anims: {
+    play: ReturnType<typeof vi.fn>;
+    timeScale: number;
+  };
   setTexture: ReturnType<typeof vi.fn>;
   setPosition: ReturnType<typeof vi.fn>;
   setFlipX: ReturnType<typeof vi.fn>;
@@ -40,6 +50,8 @@ interface FakeImage {
   setScale: ReturnType<typeof vi.fn>;
   setOrigin: ReturnType<typeof vi.fn>;
   setDepth: ReturnType<typeof vi.fn>;
+  setVisible: ReturnType<typeof vi.fn>;
+  setFrame: ReturnType<typeof vi.fn>;
   destroy: ReturnType<typeof vi.fn>;
 }
 
@@ -56,38 +68,51 @@ function makeGraphics(): FakeGraphics {
     fillStyle: vi.fn(record("fillStyle")),
     fillRect: vi.fn(record("fillRect")),
     fillCircle: vi.fn(record("fillCircle")),
+    fillEllipse: vi.fn(record("fillEllipse")),
     fillTriangle: vi.fn(record("fillTriangle")),
     lineStyle: vi.fn(record("lineStyle")),
     strokeRect: vi.fn(record("strokeRect")),
     // Phaser's Graphics setters are chainable; the renderer relies on that for `setDepth`.
     setDepth: vi.fn(() => graphics),
-    setScrollFactor: vi.fn(() => graphics)
+    setScrollFactor: vi.fn(() => graphics),
+    setVisible: vi.fn(() => graphics),
+    setAlpha: vi.fn(() => graphics),
+    destroy: vi.fn()
   };
   return graphics;
 }
 
-function makeImage(): FakeImage {
-  const image: FakeImage = {
-    texture: { key: "char-fire-stand" },
+function makeSprite(kind: "image" | "sprite", textureKey: string): FakeSprite {
+  const sprite: FakeSprite = {
+    kind,
+    texture: { key: textureKey },
+    frame: { name: 0 },
+    anims: { play: vi.fn(), timeScale: 1 },
     setTexture: vi.fn((key: string) => {
-      image.texture = { key };
-      return image;
+      sprite.texture = { key };
+      return sprite;
     }),
-    setPosition: vi.fn(() => image),
-    setFlipX: vi.fn(() => image),
-    setAlpha: vi.fn(() => image),
-    setScale: vi.fn(() => image),
-    setOrigin: vi.fn(() => image),
-    setDepth: vi.fn(() => image),
+    setPosition: vi.fn(() => sprite),
+    setFlipX: vi.fn(() => sprite),
+    setAlpha: vi.fn(() => sprite),
+    setScale: vi.fn(() => sprite),
+    setOrigin: vi.fn(() => sprite),
+    setDepth: vi.fn(() => sprite),
+    setVisible: vi.fn(() => sprite),
+    setFrame: vi.fn((frame: string | number) => {
+      sprite.frame = { name: frame };
+      return sprite;
+    }),
     destroy: vi.fn()
   };
-  return image;
+  return sprite;
 }
 
 /** A scene stub covering exactly the surface `StateRenderer` touches. */
-function makeScene() {
+function makeScene(options: { json?: Record<string, unknown> } = {}) {
   const graphics = makeGraphics();
-  const images: FakeImage[] = [];
+  const graphicsList: FakeGraphics[] = [];
+  const sprites: FakeSprite[] = [];
   const scene = {
     cameras: {
       main: {
@@ -96,19 +121,40 @@ function makeScene() {
       }
     },
     add: {
-      graphics: vi.fn(() => graphics),
-      image: vi.fn(() => {
-        const image = makeImage();
-        images.push(image);
-        return image;
+      graphics: vi.fn(() => {
+        // The first graphics object is the renderer's dynamic layer; later ones are the fallback
+        // level art and option-A ground shadows.
+        const next = graphicsList.length === 0 ? graphics : makeGraphics();
+        graphicsList.push(next);
+        return next;
+      }),
+      image: vi.fn((_x: number, _y: number, key: string) => {
+        const sprite = makeSprite("image", key);
+        sprites.push(sprite);
+        return sprite;
+      }),
+      sprite: vi.fn((_x: number, _y: number, key: string) => {
+        const sprite = makeSprite("sprite", key);
+        sprites.push(sprite);
+        return sprite;
       })
     },
     textures: {
       exists: vi.fn(() => false)
     },
+    cache: {
+      json: {
+        get: vi.fn((key: string) => options.json?.[key] ?? null)
+      }
+    },
+    anims: {
+      exists: vi.fn(() => false),
+      create: vi.fn(),
+      generateFrameNumbers: vi.fn(() => [])
+    },
     time: { now: 0 }
   };
-  return { scene: scene as unknown as Phaser.Scene, graphics, images };
+  return { scene: scene as unknown as Phaser.Scene, graphics, graphicsList, sprites };
 }
 
 const LEVEL: Level = LEVELS.find((level) => level.id === "forest-01")!;
@@ -120,12 +166,22 @@ const PLAYER: RenderPlayer = {
   vx: 0,
   vy: 0,
   grounded: true,
+  character: "fire-kenney",
   element: "fire",
   facing: 1,
   alive: true,
   invulnerable: false,
   local: true
 };
+
+function playerOf(character: Character, playerId = "p1"): RenderPlayer {
+  return {
+    ...PLAYER,
+    playerId,
+    character,
+    element: character.startsWith("ice") ? "ice" : "fire"
+  };
+}
 
 function drawCount(graphics: FakeGraphics): number {
   return graphics.calls.length;
@@ -208,18 +264,18 @@ describe("state renderer integration", () => {
   });
 
   it("always syncs player sprites on the per-frame call", () => {
-    const { scene, images } = makeScene();
+    const { scene, sprites } = makeScene();
     const renderer = new StateRenderer(scene);
     renderer.draw({ level: LEVEL, players: [], collectedGemIds: [], activatedCheckpointIds: [] });
 
     renderer.updatePlayers([PLAYER], [], []);
 
-    expect(images.length).toBeGreaterThan(0);
-    expect(images[0]!.setPosition).toHaveBeenCalled();
+    expect(sprites.length).toBeGreaterThan(0);
+    expect(sprites[0]!.setPosition).toHaveBeenCalled();
   });
 
   it("removes the sprite of a player that disappeared", () => {
-    const { scene, images } = makeScene();
+    const { scene, sprites } = makeScene();
     const renderer = new StateRenderer(scene);
     renderer.draw({
       level: LEVEL,
@@ -227,10 +283,196 @@ describe("state renderer integration", () => {
       collectedGemIds: [],
       activatedCheckpointIds: []
     });
-    expect(images).toHaveLength(1);
+    expect(sprites).toHaveLength(1);
 
     renderer.updatePlayers([], [], []);
 
-    expect(images[0]!.destroy).toHaveBeenCalled();
+    expect(sprites[0]!.destroy).toHaveBeenCalled();
+  });
+
+  it("picks textures from the character, not just the element", () => {
+    const { scene, sprites } = makeScene();
+    const renderer = new StateRenderer(scene);
+    renderer.draw({ level: LEVEL, players: [], collectedGemIds: [], activatedCheckpointIds: [] });
+
+    renderer.updatePlayers([playerOf("fire-kenney"), playerOf("ice-adventurer", "p2")], [], []);
+
+    expect(sprites.map((sprite) => sprite.texture.key)).toEqual([
+      "char-fire-kenney-stand",
+      "char-ice-adventurer-idle"
+    ]);
+    expect(sprites.every((sprite) => sprite.kind === "image")).toBe(true);
+  });
+
+  it("switches an option-A player to walk and skid poses, and draws its shadow", () => {
+    const { scene, sprites, graphicsList } = makeScene();
+    const renderer = new StateRenderer(scene);
+    renderer.draw({
+      level: LEVEL,
+      players: [playerOf("fire-female")],
+      collectedGemIds: [],
+      activatedCheckpointIds: []
+    });
+    const image = sprites[0]!;
+    expect(image.texture.key).toBe("char-fire-female-idle");
+    // The ground shadow is its own graphics object at depth -9, above the platform art (-10).
+    expect(
+      graphicsList.some((graphics) => graphics.setDepth.mock.calls.some(([depth]) => depth === -9))
+    ).toBe(true);
+
+    scene.time.now = 100;
+    renderer.updatePlayers([{ ...playerOf("fire-female"), x: 120, vx: 220 }], [], []);
+    expect(image.texture.key).toBe("char-fire-female-walk1");
+
+    scene.time.now = 200;
+    renderer.updatePlayers([{ ...playerOf("fire-female"), x: 120, vx: 0 }], [], []);
+    expect(image.texture.key).toBe("char-fire-female-skid");
+  });
+
+  it("breathes between idle and stand while standing still", () => {
+    const { scene, sprites } = makeScene();
+    const renderer = new StateRenderer(scene);
+    renderer.draw({
+      level: LEVEL,
+      players: [playerOf("fire-female")],
+      collectedGemIds: [],
+      activatedCheckpointIds: []
+    });
+    const image = sprites[0]!;
+    expect(image.texture.key).toBe("char-fire-female-idle");
+
+    for (const now of [100, 200, 300, 400, 500, 600]) {
+      scene.time.now = now;
+      renderer.updatePlayers([playerOf("fire-female")], [], []);
+    }
+    expect(image.texture.key).toBe("char-fire-female-stand");
+  });
+
+  it("plays cheer1/cheer2 while the level is cleared, then returns to idle", () => {
+    const { scene, sprites } = makeScene();
+    const renderer = new StateRenderer(scene);
+    renderer.draw({
+      level: LEVEL,
+      players: [playerOf("fire-female")],
+      collectedGemIds: [],
+      activatedCheckpointIds: []
+    });
+    const image = sprites[0]!;
+
+    for (const now of [100, 200, 300]) {
+      scene.time.now = now;
+      renderer.updatePlayers([{ ...playerOf("fire-female"), cheering: true }], [], []);
+    }
+    expect(image.texture.key).toBe("char-fire-female-cheer2");
+
+    scene.time.now = 400;
+    renderer.updatePlayers([{ ...playerOf("fire-female"), cheering: false }], [], []);
+    expect(image.texture.key).toBe("char-fire-female-idle");
+  });
+
+  it("keeps an option-A body visible where it died, then restores it on respawn", () => {
+    const { scene, sprites } = makeScene();
+    const renderer = new StateRenderer(scene);
+    renderer.draw({
+      level: LEVEL,
+      players: [playerOf("fire-female")],
+      collectedGemIds: [],
+      activatedCheckpointIds: []
+    });
+    const image = sprites[0]!;
+
+    scene.time.now = 50;
+    renderer.updatePlayers([{ ...playerOf("fire-female"), alive: false }], [], []);
+    expect(image.texture.key).toBe("char-fire-female-hurt");
+    expect(image.setVisible).not.toHaveBeenCalledWith(false);
+
+    // After 700 ms the hurt body has faded out completely.
+    scene.time.now = 750;
+    renderer.updatePlayers([{ ...playerOf("fire-female"), alive: false }], [], []);
+    expect(image.setAlpha).toHaveBeenLastCalledWith(0);
+
+    scene.time.now = 150;
+    renderer.updatePlayers([{ ...playerOf("fire-female"), alive: true, x: 96 }], [], []);
+    expect(image.texture.key).not.toBe("char-fire-female-hurt");
+  });
+
+  it("uses a sprite, advances strip frames, and cross-fades on a state change", () => {
+    const meta = {
+      frames: 16,
+      frameWidth: 256,
+      frameHeight: 320,
+      fps: 12,
+      characterHeightPx: 302.04,
+      groundPx: 9.76,
+      bodyX: 115.69,
+      footSwingPx: 158.92
+    };
+    const { scene, sprites } = makeScene({
+      json: {
+        "char-3d-meta-fire-idle": meta,
+        "char-3d-meta-fire-run": { ...meta, fps: 24 }
+      }
+    });
+    const renderer = new StateRenderer(scene);
+    renderer.draw({ level: LEVEL, players: [], collectedGemIds: [], activatedCheckpointIds: [] });
+
+    renderer.updatePlayers([playerOf("fire-3d")], [], []);
+    expect(sprites).toHaveLength(1);
+    expect(sprites[0]!.kind).toBe("sprite");
+    expect(sprites[0]!.texture.key).toBe("char-fire-3d-idle");
+    expect(sprites[0]!.frame.name).toBe(0);
+    expect(sprites[0]!.setVisible).toHaveBeenCalledWith(true);
+
+    // Idle at 12 fps: 90 ms later the second frame is showing.
+    scene.time.now = 90;
+    renderer.updatePlayers([playerOf("fire-3d")], [], []);
+    expect(sprites[0]!.frame.name).toBe(1);
+
+    // Starting to run swaps to the run strip and leaves a fading ghost of the idle pose.
+    scene.time.now = 100;
+    renderer.updatePlayers([{ ...playerOf("fire-3d"), vx: 220 }], [], []);
+    expect(sprites).toHaveLength(2);
+    expect(sprites[0]!.texture.key).toBe("char-fire-3d-run");
+    expect(sprites[0]!.frame.name).toBe(0);
+    expect(sprites[1]!.texture.key).toBe("char-fire-3d-idle");
+    expect(sprites[1]!.frame.name).toBe(1);
+
+    // 80 ms later the ghost is gone.
+    scene.time.now = 200;
+    renderer.updatePlayers([{ ...playerOf("fire-3d"), vx: 220 }], [], []);
+    expect(sprites[1]!.destroy).toHaveBeenCalled();
+  });
+
+  it("hides a dead Kenney or 3D character", () => {
+    const { scene, sprites } = makeScene();
+    const renderer = new StateRenderer(scene);
+    renderer.draw({ level: LEVEL, players: [], collectedGemIds: [], activatedCheckpointIds: [] });
+    renderer.updatePlayers([playerOf("fire-kenney"), playerOf("ice-3d", "p2")], [], []);
+
+    renderer.updatePlayers(
+      [
+        { ...playerOf("fire-kenney"), alive: false },
+        { ...playerOf("ice-3d", "p2"), alive: false }
+      ],
+      [],
+      []
+    );
+
+    expect(sprites[0]!.setVisible).toHaveBeenLastCalledWith(false);
+    expect(sprites[1]!.setVisible).toHaveBeenLastCalledWith(false);
+  });
+
+  it("rebuilds the controller when a player changes character", () => {
+    const { scene, sprites } = makeScene();
+    const renderer = new StateRenderer(scene);
+    renderer.draw({ level: LEVEL, players: [], collectedGemIds: [], activatedCheckpointIds: [] });
+    renderer.updatePlayers([playerOf("fire-kenney")], [], []);
+    expect(sprites[0]!.texture.key).toBe("char-fire-kenney-stand");
+
+    renderer.updatePlayers([playerOf("fire-female")], [], []);
+
+    expect(sprites[0]!.destroy).toHaveBeenCalled();
+    expect(sprites).toHaveLength(2);
+    expect(sprites[1]!.texture.key).toBe("char-fire-female-idle");
   });
 });

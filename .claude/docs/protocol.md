@@ -8,17 +8,18 @@
 - 单 Socket.IO 载荷上限 16 KiB；单条输入目标小于 2 KiB；房间请求目标小于 512 B。
 - **Origin allowlist**：`CORS_ORIGINS` 非空时，Engine.IO 的 `allowRequest` 会在 WebSocket 握手阶段校验 `Origin`，不在白名单或缺 `Origin` 一律拒绝（`cors.origin` 只覆盖轮询，不保护纯 WebSocket 握手）。白名单为空时保持宽松的本地开发默认。E2E 的 Playwright 配置会把本次客户端端口写入 `CORS_ORIGINS`，避免 `.env` 固定的 5273 拒绝其它端口。
 - **客户端 IP**：`TRUST_PROXY=1` 时按 `x-forwarded-for` 首段解析限流身份（截断 64 字符，异常回退到 socket 地址），部署在 Nginx 后必须开启，否则所有客户端共用一个限流桶。
-- **控制面限流**：`sync:ping` / `sync:resync-request` / `pause:request` / `match:restart-request` / `room:select-element` / `room:ready` / `room:leave` 共用每 IP 令牌桶（容量 30，每秒补 1）。正常节奏（5 秒一次 ping、偶发 resync）远低于阈值；`sync:resync-request` 会触发全量广播，必须限流防放大。
+- **控制面限流**：`sync:ping` / `sync:resync-request` / `pause:request` / `match:restart-request` / `room:select-character` / `room:select-element` / `room:ready` / `room:leave` 共用每 IP 令牌桶（容量 30，每秒补 1）。正常节奏（5 秒一次 ping、偶发 resync）远低于阈值；`sync:resync-request` 会触发全量广播，必须限流防放大。
 - **结构化日志**：连接、建房/加入/重连/离开、协议错误、断线、房间销毁都会记录 `{ roomId, runId, playerId, eventSeq, event, ip, reason }`。字段走运行时白名单，`reconnectToken` 与完整载荷永不落日志。
 
 ## 事件目录
 
 | 方向 | 事件                                                        | 说明                                          |
 | ---- | ----------------------------------------------------------- | --------------------------------------------- |
-| C→S  | `room:create`                                               | 创建私密房间并选择偏好元素                    |
-| C→S  | `room:join`                                                 | 使用 6 位房间码加入；可携带重连 token         |
+| C→S  | `room:create`                                               | 创建私密房间并选择偏好元素；可带 `preferredCharacter` |
+| C→S  | `room:join`                                                 | 使用 6 位房间码加入；可携带重连 token；可带 `preferredCharacter` |
 | C→S  | `room:leave`                                                | 主动离开房间                                  |
-| C→S  | `room:select-element`                                       | 等待状态选择火/冰                             |
+| C→S  | `room:select-character`                                     | 等待状态选择角色（角色 = 元素）              |
+| C→S  | `room:select-element`                                       | 旧事件，向后兼容：等价于选该元素的默认角色   |
 | C→S  | `room:ready`                                                | 设置准备状态                                  |
 | C→S  | `player:input`                                              | 输入意图、连接 epoch、输入序号和跳跃按下沿 ID |
 | C→S  | `pause:request`                                             | 请求暂停或恢复                                |
@@ -33,6 +34,14 @@
 | S→C  | `match:paused` / `match:resumed`                            | 暂停和恢复                                    |
 | S→C  | `match:level-cleared` / `match:completed` / `match:aborted` | 比赛流程结果                                  |
 | S→C  | `sync:pong`                                                 | 心跳响应                                      |
+
+## 选角（角色 = 元素）
+
+- 角色共六个：`fire-kenney` / `fire-female` / `fire-3d`（火）与 `ice-kenney` / `ice-adventurer` / `ice-3d`（冰）。每个角色固定属于一种元素（`CHARACTER_ELEMENT`），选角色即选元素。
+- `room:create` / `room:join` 省略 `preferredCharacter` 时按偏好元素推导默认角色（`fire` → `fire-kenney`，`ice` → `ice-kenney`）；元素以角色为准。
+- `room:state.players[].character` 是必填的服务端权威字段；`element` 保留，由角色推导。
+- `room:select-character` 校验：仅 `waiting` / `ready` 阶段可改；对方已选同一角色 → `CHARACTER_TAKEN`；对方占了该角色所属元素 → `ELEMENT_TAKEN`；成功后清除双方准备状态并广播新的 `room:state`。
+- 旧 `room:select-element` 保留兼容：服务端收到后等价于选择该元素的默认角色。
 
 ## 重开确认
 
