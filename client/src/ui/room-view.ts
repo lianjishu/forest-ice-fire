@@ -18,6 +18,7 @@ export function createRoomView(root: HTMLElement, commands: UiCommands): UiView 
   ];
   const ready = root.querySelector<HTMLButtonElement>("#ready-button")!;
   const leave = root.querySelector<HTMLButtonElement>("#leave-button")!;
+  const heroPrompt = root.querySelector<HTMLElement>("#hero-prompt");
   const previews = createCharacterPreviews(root);
 
   const cardElements = new Map<Character, HTMLButtonElement>();
@@ -92,6 +93,8 @@ export function createRoomView(root: HTMLElement, commands: UiCommands): UiView 
         ready.dataset.next = String(!local.ready);
       }
       ready.disabled = state.connection !== "connected" || !local || !isSelectionPhase(room.phase);
+      // The "请选择你的英雄！" prompt only makes sense while choosing; hide it once locked/ready.
+      if (heroPrompt) heroPrompt.hidden = !isSelectionPhase(room.phase) || Boolean(local?.ready);
     },
     dispose() {
       previews.dispose();

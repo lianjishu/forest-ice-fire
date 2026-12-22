@@ -29,7 +29,10 @@ export function createLobbyView(
   const loader = document.querySelector<HTMLElement>(".loader");
   const preferences = readPreferences(localStorage);
   if (preferences) name.value = preferences.displayName;
-  let selected = preferences?.element ?? "fire";
+  // The element is no longer chosen in the lobby: it is decided by the hero picked in the room.
+  // Creating a room seeds the host with fire, and the join retry (in ScreenController) falls back
+  // to the other element when this one is already taken.
+  const selected = "fire" as const;
   let submitting = false;
   let connected = false;
   let visible = true;
@@ -52,21 +55,7 @@ export function createLobbyView(
   };
   code.addEventListener("input", onCodeInput);
 
-  const radios = Array.from(root.querySelectorAll<HTMLInputElement>("input[name=element]"));
-  const onRadioChange = (event: Event): void => {
-    const radio = event.currentTarget as HTMLInputElement;
-    if (!radio.checked) return;
-    selected = radio.value as "fire" | "ice";
-    motion.selectElement(selected);
-    savePreferences(localStorage, {
-      displayName: name.value.trim() || "Player",
-      element: selected
-    });
-  };
-  for (const radio of radios) {
-    radio.checked = radio.value === selected;
-    radio.addEventListener("change", onRadioChange);
-  }
+  // Keep the page accent on fire; nothing in the lobby switches it any more.
   motion.selectElement(selected);
 
   const onNameChange = (): void => {
@@ -123,7 +112,6 @@ export function createLobbyView(
     },
     dispose() {
       code.removeEventListener("input", onCodeInput);
-      for (const radio of radios) radio.removeEventListener("change", onRadioChange);
       name.removeEventListener("change", onNameChange);
       form.removeEventListener("submit", onSubmit);
       root.removeEventListener("pointerdown", onPointerDown);

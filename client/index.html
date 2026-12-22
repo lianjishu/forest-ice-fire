@@ -50,7 +50,7 @@
       <section id="lobby-view" class="lobby" aria-labelledby="lobby-title">
         <div class="lobby-copy">
           <h1 id="lobby-title">穿过森林，<br /><em>与同伴抵达终点。</em></h1>
-          <p class="lobby-description">选择你的元素，邀请一位朋友协作前进</p>
+          <p class="lobby-description">选择你的英雄，邀请一位朋友协作前进</p>
         </div>
         <form id="lobby-form" class="lobby-card">
           <div class="card-heading">
@@ -69,20 +69,6 @@
             placeholder="输入你的名字"
             required
           />
-          <fieldset class="element-picker">
-            <legend>选择元素</legend>
-            <label class="element-option fire"
-              ><input type="radio" name="element" value="fire" checked /><span
-                class="element-symbol"
-                >火</span
-              ><span><strong>火之行者</strong><small>免疫岩浆</small></span></label
-            >
-            <label class="element-option ice"
-              ><input type="radio" name="element" value="ice" /><span class="element-symbol"
-                >冰</span
-              ><span><strong>冰之行者</strong><small>免疫水潭</small></span></label
-            >
-          </fieldset>
           <button id="create-room" class="button primary" type="submit">
             创建房间 <span aria-hidden="true">→</span>
           </button>
@@ -161,6 +147,9 @@
             </div>
           </article>
         </div>
+        <p id="hero-prompt" class="hero-prompt">
+          请选择你的英雄！<span class="hero-prompt-arrow" aria-hidden="true">↓</span>
+        </p>
         <section
           id="character-panel"
           class="character-panel"

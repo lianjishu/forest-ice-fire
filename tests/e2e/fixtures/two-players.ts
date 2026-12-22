@@ -36,7 +36,8 @@ export async function createRoom(page: Page, name = "Host"): Promise<string> {
 
 export async function joinRoom(page: Page, code: string, name = "Guest"): Promise<void> {
   await page.locator("#display-name").fill(name);
-  await page.locator('input[name="element"][value="ice"]').check();
+  // The lobby no longer picks an element; the host holds fire, so the guest's join is retried
+  // onto ice automatically and lands on the default ice character.
   await page.locator("#room-code").fill(code);
   await page.locator("#join-room").click();
   await expect(page.locator("#room-view")).toBeVisible();

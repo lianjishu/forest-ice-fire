@@ -12,6 +12,7 @@ Session handoffs live in `.claude/docs/`, newest first. When one exists for the 
 
 | Document | Covers |
 |---|---|
+| `.claude/docs/session-handoff-2026-12-22-lobby-hero-prompt.md` | 2026-12-22 大厅移除「选择元素」、房间新增「请选择你的英雄！」提示；元素改为选英雄决定（房主火/客人冰，加入自动重试），重连持久化实际元素；E2E 适配与验证 |
 | `.claude/docs/session-handoff-2026-12-21-character-selection.md` | Character selection complete: 6 characters (3 art sets × fire/ice), `room:select-character` protocol with legacy compatibility, per-character rendering/animation, room selection panel with live previews, unit/integration/E2E coverage |
 | `.claude/docs/session-handoff-2026-12-04-phase6-sync-security.md` | Phase 6 complete: epoch/duplicate-snapshot sync fixes, origin allowlist, trust-proxy IP, control-message limits, structured redacted logging, deterministic weak-network and hostile-payload tests |
 | `.claude/docs/session-handoff-2026-12-04-phase5-complete.md` | Phase 5 complete: three client-sync bugs fixed (gems, checkpoints, countdown), render integration tests added, basic E2E green 3x |

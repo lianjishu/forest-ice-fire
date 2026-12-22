@@ -20,12 +20,17 @@ export interface ScreenCommands {
   readRoomSession(): RoomSession | null;
   saveRoomSession(session: RoomSession): void;
   clearRoomSession(): void;
+  /** Persist the element the server actually assigned, so a later reconnect can match the seat. */
+  savePreferences?(preferences: { displayName: string; element: Element }): void;
 }
 
 export class ScreenController {
   private pendingRoomCode: string | null = null;
   private pendingToken: string | null = null;
   private pendingPreferences: { displayName: string; element: Element } | null = null;
+  /** True between emitting a fresh join and receiving the room state, so ELEMENT_TAKEN can retry. */
+  private joining = false;
+  private joinRetried = false;
 
   constructor(
     private readonly store: AppStore,
@@ -34,6 +39,8 @@ export class ScreenController {
   ) {}
 
   createRoom(displayName: string, element: Element): void {
+    this.joining = false;
+    this.joinRetried = false;
     this.pendingPreferences = { displayName, element };
     this.pendingToken = null;
     this.commands.emit("room:create", {
@@ -44,6 +51,8 @@ export class ScreenController {
   }
 
   joinRoom(roomCode: string, displayName: string, element: Element): void {
+    this.joining = true;
+    this.joinRetried = false;
     this.pendingPreferences = { displayName, element };
     this.pendingRoomCode = roomCode.toUpperCase();
     this.pendingToken = null;
@@ -56,6 +65,8 @@ export class ScreenController {
   }
 
   onConnected(): void {
+    this.joining = false;
+    this.joinRetried = false;
     const session = this.commands.readRoomSession();
     if (session) {
       this.pendingRoomCode = session.roomCode;
@@ -74,6 +85,8 @@ export class ScreenController {
   }
 
   leaveRoom(): void {
+    this.joining = false;
+    this.joinRetried = false;
     const state = this.store.getState();
     if (state.room)
       this.commands.emit("room:leave", {
@@ -253,6 +266,20 @@ export class ScreenController {
           ? "room"
           : state.screen
         : state.screen;
+    // The lobby no longer picks an element, so the server's assignment (host fire, guest the
+    // other one) is what a reconnect must match. Remember it alongside the display name.
+    const localId = state.localPlayerId;
+    const localPlayer = localId
+      ? room.players.find((player) => player.playerId === localId)
+      : undefined;
+    if (localPlayer) {
+      if (this.pendingPreferences) this.pendingPreferences.element = localPlayer.element;
+      this.commands.savePreferences?.({
+        displayName: localPlayer.displayName,
+        element: localPlayer.element
+      });
+    }
+    this.joining = false;
     this.store.setState({
       room,
       connection: "connected",
@@ -278,6 +305,26 @@ export class ScreenController {
   }
 
   private applyError(error: ProtocolError): void {
+    // The lobby seeds every join with fire. If the host already holds fire, retry once with ice
+    // instead of surfacing an error, since the player cannot choose an element up front any more.
+    if (
+      error.code === "ELEMENT_TAKEN" &&
+      this.joining &&
+      !this.joinRetried &&
+      this.pendingRoomCode &&
+      !this.store.getState().room
+    ) {
+      this.joinRetried = true;
+      const next: Element = this.pendingPreferences?.element === "ice" ? "fire" : "ice";
+      if (this.pendingPreferences) this.pendingPreferences.element = next;
+      this.commands.emit("room:join", {
+        protocolVersion: PROTOCOL_VERSION,
+        roomCode: this.pendingRoomCode,
+        displayName: this.pendingPreferences?.displayName ?? "Player",
+        preferredElement: next
+      });
+      return;
+    }
     if (error.code === "ROOM_NOT_FOUND" || error.code === "NOT_ROOM_MEMBER") {
       this.commands.clearRoomSession();
       this.store.setState({

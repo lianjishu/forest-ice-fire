@@ -45,7 +45,8 @@ const screenController = new ScreenController(
     emit: (event, payload) => connection.emit(event, payload),
     readRoomSession: () => readRoomSession(sessionStorage),
     saveRoomSession: (session) => saveRoomSession(sessionStorage, session),
-    clearRoomSession: () => clearRoomSession(sessionStorage)
+    clearRoomSession: () => clearRoomSession(sessionStorage),
+    savePreferences: (prefs) => savePreferences(localStorage, prefs)
   },
   preferences
 );
