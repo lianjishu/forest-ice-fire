@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type Phaser from "phaser";
 import { CHARACTERS, elementForCharacter, type Character } from "@forest-ice-fire/shared";
 import {
   CHARACTER_POSES,
   CHARACTER_TEXTURE_PREFIX,
+  FOREST_TILE_NAMES,
   KENNEY_POSES,
   OPTION_A_POSES,
   POSES_BY_CHARACTER,
@@ -11,6 +12,9 @@ import {
   STRIP_FRAME_HEIGHT,
   STRIP_FRAME_WIDTH,
   characterTexture,
+  clampTileTextureWrap,
+  forestTexture,
+  iceTexture,
   kenneySourceKey,
   optionASourceKey,
   readStripMeta,
@@ -112,5 +116,40 @@ describe("character art manifest", () => {
     expect(readStripMeta(sceneWithMeta(null), "key")).toBeNull();
     expect(readStripMeta(sceneWithMeta({ ...meta, fps: "12" }), "key")).toBeNull();
     expect(readStripMeta(sceneWithMeta({ frames: 16 }), "key")).toBeNull();
+  });
+});
+
+describe("tile texture wrapping", () => {
+  it("clamps every loaded level tile to its edges so stretched tiles do not bleed across the seam", () => {
+    const loaded = new Set<string>([
+      ...FOREST_TILE_NAMES.map(forestTexture),
+      iceTexture("tundraMid")
+    ]);
+    const setWrap = vi.fn();
+    const scene = {
+      textures: {
+        exists: (key: string) => loaded.has(key),
+        get: (key: string) => {
+          expect(loaded.has(key)).toBe(true);
+          return { setWrap };
+        }
+      }
+    } as unknown as Phaser.Scene;
+
+    clampTileTextureWrap(scene);
+
+    // WebGL CLAMP_TO_EDGE == 33071 (Phaser.Textures.WrapMode.CLAMP_TO_EDGE), on both axes.
+    expect(setWrap).toHaveBeenCalledTimes(loaded.size);
+    expect(setWrap).toHaveBeenCalledWith(33071, 33071);
+  });
+
+  it("ignores tiles that never finished loading", () => {
+    const get = vi.fn();
+    const scene = {
+      textures: { exists: () => false, get }
+    } as unknown as Phaser.Scene;
+
+    expect(() => clampTileTextureWrap(scene)).not.toThrow();
+    expect(get).not.toHaveBeenCalled();
   });
 });

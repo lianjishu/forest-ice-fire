@@ -6,7 +6,15 @@ import {
   type FIRE_TILE_NAMES,
   type FOREST_TILE_NAMES
 } from "./art-assets";
-import { ART_DEPTH, type StaticArt } from "./ice-art";
+import {
+  ART_DEPTH,
+  DECORATION_CLEARANCE,
+  SCENERY_SPACING,
+  decorationSpans,
+  overlapsReserved,
+  reservedSpans,
+  type StaticArt
+} from "./ice-art";
 
 type ReduxTheme = "forest" | "fire";
 
@@ -32,6 +40,14 @@ interface ThemeSpec {
   decorations: Record<Decoration["kind"], { texture: string; size: number; tint?: number }>;
   /** Scenery scattered along the ground. */
   scenery: readonly string[];
+  /**
+   * Texture for lava pools. The forest pack ships no lava tile, so both themes use the fire
+   * pack's wavy-top surface, whose transparent top edge lets the pit cavity show above the waves.
+   */
+  lavaTexture: string;
+  /** Colour of the cut soil faces on a pit wall, and the cap colour along their top edge. */
+  pitSoil: number;
+  pitCap: number;
   /** Hazard fill colours by kind. */
   hazard: Record<"lava" | "water" | "spikes", number>;
   seed: number;
@@ -55,6 +71,9 @@ const THEMES: Record<ReduxTheme, ThemeSpec> = {
       torch: { texture: "mushroomRed", size: 40 }
     },
     scenery: ["bush", "grass", "plantPurple", "mushroomRed"],
+    lavaTexture: fireTexture("lavaTop_high"),
+    pitSoil: 0x9a7048,
+    pitCap: 0x6cb716,
     hazard: { lava: 0xe36f3d, water: 0x3f9dcc, spikes: 0xb9c6cc },
     seed: 4242
   },
@@ -77,6 +96,9 @@ const THEMES: Record<ReduxTheme, ThemeSpec> = {
       tree: { texture: "spikes", size: 46 }
     },
     scenery: ["spikes", "rock"],
+    lavaTexture: fireTexture("lavaTop_high"),
+    pitSoil: 0x55443c,
+    pitCap: 0x6b574c,
     hazard: { lava: 0xf07a2c, water: 0x3f6f9d, spikes: 0xc9d4da },
     seed: 9091
   }
@@ -95,8 +117,9 @@ export function buildReduxArt(scene: Phaser.Scene, level: Level, theme: ReduxThe
   for (const platform of level.platforms) {
     objects.push(...tilePlatform(scene, spec, platform));
   }
+  const ground = level.platforms.find((platform) => platform.height >= 48);
   for (const hazard of level.hazards) {
-    objects.push(...buildHazard(scene, spec, hazard));
+    objects.push(...buildHazard(scene, spec, hazard, ground));
   }
   for (const decoration of level.decorations) {
     objects.push(...placeDecoration(scene, spec, decoration));
@@ -235,37 +258,26 @@ function tilePlatform(
   return objects;
 }
 
+/** How far the pool surface sits below the ground rim, in world pixels. */
+const PIT_SURFACE_INSET = 4;
+/** Width of the cut soil faces on both sides of a pit. */
+const PIT_WALL = 5;
+/** Height of the grass cap on top of those cut faces. */
+const PIT_GRASS_CAP = 12;
+
 function buildHazard(
   scene: Phaser.Scene,
   spec: ThemeSpec,
-  hazard: Level["hazards"][number]
+  hazard: Level["hazards"][number],
+  ground: Platform | undefined
 ): Phaser.GameObjects.GameObject[] {
-  if (hazard.kind === "lava") {
-    // The level data gives hazards a 16 px collision band, which is far too thin to read as a
-    // lava pool. Draw the visible surface from the hazard top down to the ground line instead;
-    // only the collision band matters to the simulation, so the extra depth is purely visual.
-    const tile = spec.texture("lava");
-    const visibleHeight = Math.max(hazard.height, 26);
-    const top = hazard.y + hazard.height - visibleHeight;
-    const cell = 48;
-    const count = Math.max(1, Math.round(hazard.width / cell));
-    const width = hazard.width / count;
-    const images: Phaser.GameObjects.GameObject[] = [];
-    for (let index = 0; index < count; index += 1) {
-      images.push(
-        scene.add
-          .image(hazard.x + width * (index + 0.5), top + visibleHeight / 2, tile)
-          .setDisplaySize(width, visibleHeight)
-          .setDepth(ART_DEPTH.platform + 0.3)
-      );
-    }
-    // A bright crest line makes the surface readable at a glance.
-    const crest = scene.add.graphics().setDepth(ART_DEPTH.platform + 0.4);
-    crest.fillStyle(0xffb066, 0.85);
-    crest.fillRect(hazard.x, top, hazard.width, 3);
-    images.push(crest);
-    return images;
+  // Hazards sit on the ground line, so dig a pit into the ground strip and put the pool inside
+  // it. The collision band (hazard.y..y+height) is untouched: only the artwork moves below the
+  // rim, which keeps the fire player wading across the pit at ground level.
+  if (ground && hazard.y + hazard.height >= ground.y - 1) {
+    return buildPitHazard(scene, spec, hazard, ground);
   }
+  // Fallback for a hazard that does not rest on the ground: draw it as its own band.
   const graphics = scene.add.graphics().setDepth(ART_DEPTH.platform + 0.3);
   const color = spec.hazard[hazard.kind] ?? spec.hazard.water;
   graphics.fillStyle(color, 0.85);
@@ -273,6 +285,74 @@ function buildHazard(
   graphics.fillStyle(0xffffff, 0.25);
   graphics.fillRect(hazard.x, hazard.y, hazard.width, 2);
   return [graphics];
+}
+
+/**
+ * Cut a pit into the ground strip at the hazard's span and fill it with lava or water.
+ *
+ * Layering: the ground tiles sit at `ART_DEPTH.platform`; the dark cavity and its cut walls go
+ * just above them, and the pool content goes above the cavity.
+ */
+function buildPitHazard(
+  scene: Phaser.Scene,
+  spec: ThemeSpec,
+  hazard: Level["hazards"][number],
+  ground: Platform
+): Phaser.GameObjects.GameObject[] {
+  const objects: Phaser.GameObjects.GameObject[] = [];
+  const x = hazard.x;
+  const width = hazard.width;
+  const top = ground.y;
+  const bottom = ground.y + ground.height;
+  const height = bottom - top;
+  const surfaceY = top + PIT_SURFACE_INSET;
+
+  // Dark cavity behind the pool, fading from soil brown at the rim to near-black below.
+  const pit = scene.add.graphics().setDepth(ART_DEPTH.platform + 0.1);
+  pit.fillGradientStyle(0x2a1a12, 0x2a1a12, 0x0f0906, 0x0f0906, 1);
+  pit.fillRect(x, top, width, height);
+  // Cut soil faces on both sides, each with its surface cap and a dark inner shadow.
+  pit.fillStyle(spec.pitSoil, 1);
+  pit.fillRect(x, top, PIT_WALL, height);
+  pit.fillRect(x + width - PIT_WALL, top, PIT_WALL, height);
+  pit.fillStyle(spec.pitCap, 1);
+  pit.fillRect(x, top, PIT_WALL, PIT_GRASS_CAP);
+  pit.fillRect(x + width - PIT_WALL, top, PIT_WALL, PIT_GRASS_CAP);
+  pit.fillStyle(0x120b08, 0.85);
+  pit.fillRect(x + PIT_WALL, top, 2, height);
+  pit.fillRect(x + width - PIT_WALL - 2, top, 2, height);
+  objects.push(pit);
+
+  if (hazard.kind === "lava") {
+    // Wavy-top lava tiles fill the pit from just below the rim to the ground floor.
+    const cell = 48;
+    const count = Math.max(1, Math.round(width / cell));
+    const cellWidth = width / count;
+    const lavaHeight = bottom - surfaceY;
+    for (let index = 0; index < count; index += 1) {
+      objects.push(
+        scene.add
+          .image(x + cellWidth * (index + 0.5), surfaceY + lavaHeight / 2, spec.lavaTexture)
+          .setDisplaySize(cellWidth, lavaHeight)
+          .setDepth(ART_DEPTH.platform + 0.3)
+      );
+    }
+    return objects;
+  }
+
+  // Water pool: flat body with a bright meniscus line and a darker bottom for depth.
+  const innerX = x + PIT_WALL + 2;
+  const innerWidth = width - (PIT_WALL + 2) * 2;
+  const water = scene.add.graphics().setDepth(ART_DEPTH.platform + 0.3);
+  const color = spec.hazard[hazard.kind] ?? spec.hazard.water;
+  water.fillStyle(color, 0.92);
+  water.fillRect(innerX, surfaceY, innerWidth, bottom - surfaceY);
+  water.fillStyle(0xffffff, 0.35);
+  water.fillRect(innerX, surfaceY, innerWidth, 2);
+  water.fillStyle(0x000000, 0.2);
+  water.fillRect(innerX, bottom - 14, innerWidth, 14);
+  objects.push(water);
+  return objects;
 }
 
 function placeDecoration(
@@ -301,7 +381,11 @@ function scatterScenery(
   const objects: Phaser.GameObjects.GameObject[] = [];
   const ground = level.platforms.find((platform) => platform.height >= 48);
   if (!ground) return objects;
-  const occupied = new Set(level.decorations.map((decoration) => Math.round(decoration.x)));
+  const reserved = reservedSpans(level);
+  const decorations = decorationSpans(level, (decoration) => {
+    const entry = spec.decorations[decoration.kind];
+    return entry ? entry.size * decoration.scale : 0;
+  });
 
   let seed = spec.seed + 7;
   const next = (): number => {
@@ -309,13 +393,18 @@ function scatterScenery(
     return seed / 2147483648;
   };
 
-  for (let x = 120; x < level.worldWidth - 120; x += 150) {
-    if (next() > 0.6) continue;
-    const px = Math.round(x + next() * 100);
-    if (occupied.has(px)) continue;
-    occupied.add(px);
+  let lastRight = Number.NEGATIVE_INFINITY;
+  for (let x = 140; x < level.worldWidth - 120; x += 150) {
+    const roll = next();
+    const px = Math.round(x + (next() * 2 - 1) * 30);
     const name = spec.scenery[Math.floor(next() * spec.scenery.length)]!;
-    const size = 34 + next() * 40;
+    const size = 30 + next() * 36;
+    if (roll < 0.15) continue;
+    const half = size / 2;
+    if (px - half < lastRight + SCENERY_SPACING) continue;
+    if (overlapsReserved(reserved, px, size)) continue;
+    if (overlapsReserved(decorations, px, size, DECORATION_CLEARANCE)) continue;
+    lastRight = px + half;
     objects.push(
       scene.add
         .image(px, ground.y, spec.texture(name))

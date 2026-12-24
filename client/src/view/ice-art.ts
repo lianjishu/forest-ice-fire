@@ -14,6 +14,55 @@ export interface StaticArt {
   objects: Phaser.GameObjects.GameObject[];
 }
 
+/** World-pixel gap kept between scattered scenery and hazards/checkpoints/exits. */
+export const SCENERY_CLEARANCE = 36;
+/** Smaller gap kept between scattered scenery and the hand-placed decorations. */
+export const DECORATION_CLEARANCE = 12;
+/** Minimum edge-to-edge gap between two scattered scenery sprites. */
+export const SCENERY_SPACING = 18;
+
+export interface ReservedSpan {
+  x0: number;
+  x1: number;
+}
+
+/**
+ * Horizontal spans that random scenery must not cover: hazards (so a trap is never buried under
+ * a bush), checkpoints and exits (so their frames and labels stay readable).
+ */
+export function reservedSpans(level: Level): ReservedSpan[] {
+  return [
+    ...level.checkpoints.map((checkpoint) => ({
+      x0: checkpoint.x,
+      x1: checkpoint.x + checkpoint.width
+    })),
+    ...level.exits.map((exit) => ({ x0: exit.x, x1: exit.x + exit.width })),
+    ...level.hazards.map((hazard) => ({ x0: hazard.x, x1: hazard.x + hazard.width }))
+  ];
+}
+
+/** Horizontal footprints of the hand-placed decorations, sized by the caller's theme table. */
+export function decorationSpans(
+  level: Level,
+  sizeOf: (decoration: Decoration) => number
+): ReservedSpan[] {
+  return level.decorations.map((decoration) => {
+    const half = sizeOf(decoration) / 2;
+    return { x0: decoration.x - half, x1: decoration.x + half };
+  });
+}
+
+/** True when a scenery sprite of `size` centred on `px` would crowd any of `spans`. */
+export function overlapsReserved(
+  spans: readonly ReservedSpan[],
+  px: number,
+  size: number,
+  clearance: number = SCENERY_CLEARANCE
+): boolean {
+  const half = size / 2;
+  return spans.some((span) => px + half > span.x0 - clearance && px - half < span.x1 + clearance);
+}
+
 const ICE_SKY_TOP = 0x0e2a3a;
 const ICE_SKY_BOTTOM = 0x23516a;
 // The hill art is white, so these tints *are* the hill colour. They must sit clearly above the
@@ -358,7 +407,11 @@ function scatterScenery(scene: Phaser.Scene, level: Level): Phaser.GameObjects.G
   const ground = level.platforms.find((platform) => platform.height >= 48);
   if (!ground) return objects;
   const groundTop = ground.y;
-  const occupied = new Set(level.decorations.map((decoration) => Math.round(decoration.x)));
+  const reserved = reservedSpans(level);
+  const decorations = decorationSpans(level, (decoration) => {
+    const entry = DECORATION_SCALE[decoration.kind];
+    return entry ? entry.size * decoration.scale : 0;
+  });
 
   let seed = 7717;
   const next = (): number => {
@@ -366,14 +419,18 @@ function scatterScenery(scene: Phaser.Scene, level: Level): Phaser.GameObjects.G
     return seed / 2147483648;
   };
 
-  for (let x = 120; x < level.worldWidth - 120; x += 140) {
-    if (next() > 0.55) continue;
-    const px = Math.round(x + next() * 90);
-    if (occupied.has(px)) continue;
-    occupied.add(px);
+  let lastRight = Number.NEGATIVE_INFINITY;
+  for (let x = 140; x < level.worldWidth - 120; x += 130) {
+    if (next() > 0.65) continue;
+    const px = Math.round(x + next() * 80);
     const kind = next() > 0.72 ? "rock" : "tree";
     const spec = DECORATION_SCALE[kind];
     const size = spec.size * (0.7 + next() * 0.5);
+    const half = size / 2;
+    if (px - half < lastRight + SCENERY_SPACING) continue;
+    if (overlapsReserved(reserved, px, size)) continue;
+    if (overlapsReserved(decorations, px, size, DECORATION_CLEARANCE)) continue;
+    lastRight = px + half;
     const image = scene.add
       .image(px, groundTop, iceTexture(spec.texture as never))
       .setOrigin(0.5, 1)

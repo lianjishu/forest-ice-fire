@@ -1,8 +1,28 @@
+import { getLevel } from "@forest-ice-fire/shared";
 import type { AppState } from "../app/store";
 import { deriveHudPlayerStats, type HudPlayerStats } from "./hud-stats";
 import type { UiCommands, UiView } from "./types";
 
 const ELEMENT_LABELS = { fire: "火", ice: "冰" } as const;
+
+/** Which elements' checkpoints are active, e.g. "火" or "火、冰". */
+function checkpointLabel(state: Readonly<AppState>): string {
+  const activatedIds = state.snapshot?.activatedCheckpointIds ?? [];
+  if (!activatedIds.length) return "检查点尚未激活";
+  const checkpointLevel = state.snapshot ? getLevel(state.snapshot.levelId).level : null;
+  const elements = checkpointLevel
+    ? [
+        ...new Set(
+          checkpointLevel.checkpoints
+            .filter((checkpoint) => activatedIds.includes(checkpoint.id))
+            .map((checkpoint) => ELEMENT_LABELS[checkpoint.element])
+        )
+      ]
+    : [];
+  return elements.length
+    ? `检查点：${elements.join("、")} 已激活`
+    : `检查点 ${activatedIds.length} 已激活`;
+}
 
 function renderPlayerStats(row: HTMLElement, stats: HudPlayerStats): void {
   row.dataset.element = stats.element;
@@ -43,9 +63,7 @@ export function createHudView(root: HTMLElement, commands: UiCommands): UiView {
     update(state: AppState) {
       root.hidden = state.screen !== "game" || state.fatal || state.connection !== "connected";
       code.textContent = state.room?.roomCode ?? "";
-      checkpoint.textContent = state.snapshot?.activatedCheckpointIds.length
-        ? `检查点 ${state.snapshot.activatedCheckpointIds.length} 已激活`
-        : "检查点尚未激活";
+      checkpoint.textContent = checkpointLabel(state);
       exit.textContent = `出口同步 ${state.snapshot?.exitHoldTicks.map((ticks) => `${ticks}/60`).join(" · ") ?? "—"}`;
       pause.disabled = state.snapshot?.phase !== "playing";
       const stats = deriveHudPlayerStats(state.room, state.snapshot);
