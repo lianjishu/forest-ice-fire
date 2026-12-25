@@ -71,11 +71,21 @@ function setup() {
   const store = createAppStore({ connection: "connected", screen: "game", localPlayerId: "p1" });
   const emit = vi.fn();
   const connection = { emit };
+  // Capture the sender's own 30Hz interval callback so tests can drive it explicitly.
+  // Without this stub the sender uses the real setInterval, whose timer never fires
+  // synchronously, so a regression in the screen gate would go undetected.
+  let senderInterval: (() => void) | undefined;
+  const senderClearInterval = vi.fn();
   const sender = createInputSender({
     roomId: "",
     playerId: "",
     emit: (input) => connection.emit("player:input", input),
-    now: () => now
+    now: () => now,
+    setInterval: (callback) => {
+      senderInterval = callback;
+      return 1 as unknown as ReturnType<typeof setInterval>;
+    },
+    clearInterval: senderClearInterval
   });
   const sampler = {
     sample: () => ({ axis: 1 as const, jumpHeld: false, jumpPressed: false }),
@@ -120,7 +130,8 @@ function setup() {
     prediction,
     advance: (ms: number) => {
       now += ms;
-    }
+    },
+    fireSenderInterval: () => senderInterval?.()
   };
 }
 
@@ -142,25 +153,31 @@ describe("runtime", () => {
   });
 
   it("does not send movement from a waiting room with a stale playing snapshot", () => {
-    const { store, emit, runtime, tick, advance } = setup();
+    const { store, emit, runtime, tick, advance, fireSenderInterval } = setup();
     store.setState({ screen: "room", room: createTestRoom() });
     runtime.applyServerEvent("game:snapshot", fullState({ serverTick: 121, phase: "playing" }));
     advance(100);
     tick();
+    // Drive the sender's own 30Hz timer: a missing screen gate would let this
+    // callback dispatch a player:input even though predictionTick is gated.
+    fireSenderInterval();
     const inputs = emit.mock.calls.filter(([event]) => event === "player:input");
     expect(inputs).toEqual([]);
     runtime.dispose();
   });
 
   it("resumes input only after returning to the game screen", () => {
-    const { store, emit, runtime, tick, advance } = setup();
+    const { store, emit, runtime, tick, advance, fireSenderInterval } = setup();
     store.setState({ screen: "room" });
     runtime.applyServerEvent("game:snapshot", fullState({ serverTick: 121, phase: "playing" }));
     advance(100);
     tick();
+    fireSenderInterval();
+    expect(emit.mock.calls.some(([event]) => event === "player:input")).toBe(false);
     store.setState({ screen: "game" });
     advance(100);
     tick();
+    fireSenderInterval();
     expect(emit.mock.calls.some(([event]) => event === "player:input")).toBe(true);
     runtime.dispose();
   });
