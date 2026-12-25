@@ -20,6 +20,7 @@ import { createOverlayController } from "./ui/overlay-controller";
 import { LobbyScene } from "./view/lobby-scene";
 import { RoomPreviewScene } from "./view/room-preview-scene";
 import { GameplayScene } from "./view/gameplay-scene";
+import { syncManagedScene } from "./view/scene-sync";
 
 declare global {
   interface Window {
@@ -145,11 +146,7 @@ const sceneForScreen: Record<ScreenState, string> = {
   result: "gameplay"
 };
 function syncScene(): void {
-  const key = sceneForScreen[store.getState().screen];
-  for (const scene of game.scene.getScenes(true)) {
-    if (scene.scene.key !== key) game.scene.stop(scene.scene.key);
-  }
-  if (!game.scene.isActive(key) && !game.scene.isPaused(key)) game.scene.start(key);
+  syncManagedScene(game.scene, sceneForScreen[store.getState().screen]);
 }
 store.subscribe(syncScene);
 game.events.once("ready", syncScene);

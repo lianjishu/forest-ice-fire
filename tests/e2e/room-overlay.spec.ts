@@ -35,6 +35,7 @@ test("forest preview is read-only and gameplay restores input", async ({ twoPlay
   await expect(host.locator("#room-view")).toBeVisible();
   await expect(host.locator("#hud-view")).toBeHidden();
   await expect.poll(() => activeScenes(host)).toEqual(["room-preview"]);
+  await expect.poll(() => activeScenes(guest)).toEqual(["room-preview"]);
 
   for (const page of [host, guest]) {
     await page.bringToFront();
@@ -48,6 +49,7 @@ test("forest preview is read-only and gameplay restores input", async ({ twoPlay
   expect(hostInputs).toEqual([]);
   expect(guestInputs).toEqual([]);
   expect(await activeScenes(host)).toEqual(["room-preview"]);
+  expect(await activeScenes(guest)).toEqual(["room-preview"]);
 
   await expect(host.locator("#seat-1 [data-name]")).toHaveText("Guest");
   await host.locator("#ready-button").click();
@@ -58,13 +60,19 @@ test("forest preview is read-only and gameplay restores input", async ({ twoPlay
   await expect(host.locator("#room-view")).toBeHidden();
   await expect(guest.locator("#room-view")).toBeHidden();
   await expect.poll(() => activeScenes(host)).toEqual(["gameplay"]);
+  await expect.poll(() => activeScenes(guest)).toEqual(["gameplay"]);
   await expect(host.locator("#hud-view")).toBeVisible({ timeout: 10_000 });
   await expect(guest.locator("#hud-view")).toBeVisible({ timeout: 10_000 });
   await expect(host.locator("#countdown-view")).toBeHidden({ timeout: 10_000 });
   await host.bringToFront();
+  await expect.poll(() => hostInputs.length, { timeout: 3_000 }).toBeGreaterThan(0);
+  const inputBaseline = hostInputs.length;
   await host.keyboard.down("ArrowRight");
-  await expect.poll(() => hostInputs.length).toBeGreaterThan(0);
-  await host.keyboard.up("ArrowRight");
+  try {
+    await expect.poll(() => hostInputs.length).toBeGreaterThan(inputBaseline);
+  } finally {
+    await host.keyboard.up("ArrowRight");
+  }
   expect(hostErrors).toEqual({ pageErrors: [], failedRequests: [] });
   expect(guestErrors).toEqual({ pageErrors: [], failedRequests: [] });
 });
@@ -85,6 +93,7 @@ test("room code copies by mouse and keyboard and its confirmation resets", async
   await roomCode.click();
   await expect(roomCode).toHaveAttribute("data-copied", "true");
   await expect.poll(() => host.evaluate(() => navigator.clipboard.readText())).toBe(code);
+  await expect(roomCode).not.toHaveAttribute("data-copied", "true", { timeout: 3_000 });
 
   await roomCode.press("Enter");
   await expect(roomCode).toHaveAttribute("data-copied", "true");
