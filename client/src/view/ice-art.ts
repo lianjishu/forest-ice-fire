@@ -1,6 +1,6 @@
 import type Phaser from "phaser";
 import type { Decoration, Level, Platform } from "@forest-ice-fire/shared";
-import { iceTexture } from "./art-assets";
+import { fireTexture, iceTexture } from "./art-assets";
 
 /** Depth bands so the static art always sits behind the dynamic layer and the players. */
 export const ART_DEPTH = {
@@ -92,6 +92,11 @@ export function buildIceArt(scene: Phaser.Scene, level: Level): StaticArt {
 
   for (const platform of level.platforms) {
     objects.push(...tilePlatform(scene, platform));
+  }
+
+  const ground = level.platforms.find((platform) => platform.height >= 48);
+  for (const hazard of level.hazards) {
+    objects.push(...buildHazard(scene, hazard, ground));
   }
 
   for (const decoration of level.decorations) {
@@ -369,11 +374,147 @@ function tilePlatform(scene: Phaser.Scene, platform: Platform): Phaser.GameObjec
   return objects;
 }
 
+/** How far the pool surface sits below the ground rim, in world pixels. */
+const ICE_PIT_SURFACE_INSET = 4;
+/** Width of the cut ice faces on both sides of a pit. */
+const ICE_PIT_WALL = 5;
+/** Height of the snow cap on top of those cut faces. */
+const ICE_PIT_SNOW_CAP = 12;
+// Cut face of packed blue ice, capped with snow, over a cavity that fades from a teal shadow at the
+// rim to near-black at the floor.
+const ICE_PIT_SOIL = 0x4f7f95;
+const ICE_PIT_CAP = 0xe6f8ff;
+
+/**
+ * Render a hazard as a pit dug into the ground strip, mirroring `redux-art.buildPitHazard` but in icy
+ * colours: a dark cavity, snow-capped ice walls, then either wavy lava tiles or an ice-water pool.
+ * The collision band (`hazard.y..y+height`) is untouched - only the artwork sinks below the rim.
+ */
+function buildHazard(
+  scene: Phaser.Scene,
+  hazard: Level["hazards"][number],
+  ground: Platform | undefined
+): Phaser.GameObjects.GameObject[] {
+  if (ground && hazard.y + hazard.height >= ground.y - 1) {
+    return buildPitHazard(scene, hazard, ground);
+  }
+  // Fallback for a hazard that does not rest on the ground: draw it as its own flat band.
+  const graphics = scene.add.graphics().setDepth(ART_DEPTH.platform + 0.3);
+  const color = hazard.kind === "lava" ? 0xe36f3d : 0x3f9dcc;
+  graphics.fillStyle(color, 0.85);
+  graphics.fillRect(hazard.x, hazard.y, hazard.width, hazard.height);
+  graphics.fillStyle(0xffffff, 0.25);
+  graphics.fillRect(hazard.x, hazard.y, hazard.width, 2);
+  return [graphics];
+}
+
+/**
+ * Cut a pit into the ground strip at the hazard's span and fill it with lava or ice water.
+ *
+ * Layering matches the Redux path: the ground tiles sit at `ART_DEPTH.platform`; the dark cavity and
+ * its cut walls go just above them, and the pool content goes above the cavity.
+ */
+function buildPitHazard(
+  scene: Phaser.Scene,
+  hazard: Level["hazards"][number],
+  ground: Platform
+): Phaser.GameObjects.GameObject[] {
+  const objects: Phaser.GameObjects.GameObject[] = [];
+  const x = hazard.x;
+  const width = hazard.width;
+  const top = ground.y;
+  const bottom = ground.y + ground.height;
+  const height = bottom - top;
+  const surfaceY = top + ICE_PIT_SURFACE_INSET;
+
+  // Dark cavity behind the pool, fading from a teal shadow at the rim to near-black below.
+  const pit = scene.add.graphics().setDepth(ART_DEPTH.platform + 0.1);
+  pit.fillGradientStyle(0x123540, 0x123540, 0x061018, 0x061018, 1);
+  pit.fillRect(x, top, width, height);
+  // Cut ice faces on both sides, each with a snow cap and a dark inner shadow.
+  pit.fillStyle(ICE_PIT_SOIL, 1);
+  pit.fillRect(x, top, ICE_PIT_WALL, height);
+  pit.fillRect(x + width - ICE_PIT_WALL, top, ICE_PIT_WALL, height);
+  pit.fillStyle(ICE_PIT_CAP, 1);
+  pit.fillRect(x, top, ICE_PIT_WALL, ICE_PIT_SNOW_CAP);
+  pit.fillRect(x + width - ICE_PIT_WALL, top, ICE_PIT_WALL, ICE_PIT_SNOW_CAP);
+  pit.fillStyle(0x061418, 0.85);
+  pit.fillRect(x + ICE_PIT_WALL, top, 2, height);
+  pit.fillRect(x + width - ICE_PIT_WALL - 2, top, 2, height);
+  objects.push(pit);
+
+  if (hazard.kind === "lava") {
+    // Wavy-top lava tiles fill the pit from just below the rim to the ground floor, using the fire
+    // pack's lava surface whose transparent top edge lets the cavity show above the waves.
+    const cell = 48;
+    const count = Math.max(1, Math.round(width / cell));
+    const cellWidth = width / count;
+    const lavaHeight = bottom - surfaceY;
+    for (let index = 0; index < count; index += 1) {
+      objects.push(
+        scene.add
+          .image(
+            x + cellWidth * (index + 0.5),
+            surfaceY + lavaHeight / 2,
+            fireTexture("lavaTop_high")
+          )
+          .setDisplaySize(cellWidth, lavaHeight)
+          .setDepth(ART_DEPTH.platform + 0.3)
+      );
+    }
+    return objects;
+  }
+
+  // Water pool: a tiled ice body (`iceWaterMid`) under a wavy ice surface (`iceWater`), with a bright
+  // meniscus line along the top and a darker bottom for depth.
+  const innerX = x + ICE_PIT_WALL + 2;
+  const innerWidth = width - (ICE_PIT_WALL + 2) * 2;
+  const bodyHeight = bottom - surfaceY;
+  const cell = 48;
+  const count = Math.max(1, Math.round(innerWidth / cell));
+  const cellWidth = innerWidth / count;
+  for (let index = 0; index < count; index += 1) {
+    objects.push(
+      scene.add
+        .image(
+          innerX + cellWidth * (index + 0.5),
+          surfaceY + bodyHeight / 2,
+          iceTexture("iceWaterMid")
+        )
+        .setDisplaySize(cellWidth, bodyHeight)
+        .setDepth(ART_DEPTH.platform + 0.2)
+    );
+  }
+  // Wavy surface band; its transparent top edge lets the cavity show above the waves.
+  const surfaceHeight = Math.min(16, bodyHeight);
+  for (let index = 0; index < count; index += 1) {
+    objects.push(
+      scene.add
+        .image(
+          innerX + cellWidth * (index + 0.5),
+          surfaceY + surfaceHeight / 2,
+          iceTexture("iceWater")
+        )
+        .setDisplaySize(cellWidth, surfaceHeight)
+        .setDepth(ART_DEPTH.platform + 0.3)
+    );
+  }
+  const water = scene.add.graphics().setDepth(ART_DEPTH.platform + 0.4);
+  water.fillStyle(0xe8fbff, 0.55);
+  water.fillRect(innerX, surfaceY, innerWidth, 2);
+  water.fillStyle(0x000000, 0.16);
+  water.fillRect(innerX, bottom - 12, innerWidth, 12);
+  objects.push(water);
+  return objects;
+}
+
 const DECORATION_SCALE: Record<
   Decoration["kind"],
   { texture: string; size: number; tint?: number }
 > = {
   crystal: { texture: "iceBlock", size: 44, tint: 0x8fe6ff },
+  // `ruin` is composed rather than drawn from one texture (see `buildRuinDecoration`); its size is
+  // only used for the reserved footprint. The raw `igloo` texture is a flat opaque near-white square.
   ruin: { texture: "igloo", size: 132 },
   // `deadTree` is already ice-blue, unlike the warm green pines, so it needs no tint. Tinting a
   // green sprite blue only darkens it - multiply tint cannot shift hue.
@@ -388,6 +529,7 @@ function placeDecoration(
 ): Phaser.GameObjects.GameObject[] {
   const spec = DECORATION_SCALE[decoration.kind];
   if (!spec) return [];
+  if (decoration.kind === "ruin") return buildRuinDecoration(scene, decoration);
   const size = spec.size * decoration.scale;
   const image = scene.add
     .image(decoration.x, decoration.y, iceTexture(spec.texture as never))
@@ -396,6 +538,61 @@ function placeDecoration(
     .setDepth(ART_DEPTH.decoration);
   if (spec.tint !== undefined) image.setTint(spec.tint);
   return [image];
+}
+
+/**
+ * Compose a small igloo (~100 px wide) from existing art: a Graphics snow dome (snow-white with an
+ * ice-blue shaded flank, a snow-cap highlight and two block courses) plus the `iglooDoor` sprite at
+ * the bottom centre. The raw `igloo` texture is a flat opaque near-white square, so drawing it
+ * directly reads as a blank tile; building the dome keeps the decoration recognisable at this size.
+ */
+function buildRuinDecoration(
+  scene: Phaser.Scene,
+  decoration: Decoration
+): Phaser.GameObjects.GameObject[] {
+  const objects: Phaser.GameObjects.GameObject[] = [];
+  const scale = decoration.scale;
+  const cx = decoration.x;
+  const baseY = decoration.y;
+  const width = 100 * scale;
+  const height = 62 * scale;
+  const radius = width / 2;
+
+  const dome = scene.add.graphics().setDepth(ART_DEPTH.decoration);
+  // Soft contact shadow on the ground.
+  dome.fillStyle(0x0b2430, 0.22);
+  dome.fillEllipse(cx, baseY - 3, width * 1.05, 9);
+  // Snow-white dome: the upper half of an ellipse, squared off into vertical sides below mid-height.
+  dome.fillStyle(0xf2fbff, 1);
+  dome.fillEllipse(cx, baseY - height * 0.5, width, height);
+  dome.fillRect(cx - radius, baseY - height * 0.5, width, height * 0.5);
+  // Ice-blue shade down the right flank so the dome reads as volume rather than a flat blob.
+  dome.fillStyle(0xc4e6f2, 0.5);
+  dome.fillEllipse(cx + width * 0.13, baseY - height * 0.4, width * 0.52, height * 0.7);
+  // Snow-cap highlight across the crown.
+  dome.fillStyle(0xffffff, 0.7);
+  dome.fillEllipse(cx - width * 0.04, baseY - height * 0.78, width * 0.62, height * 0.26);
+  // Two block courses (mortar lines) to suggest stacked ice bricks.
+  dome.lineStyle(1.4, 0x9fc9db, 0.55);
+  for (let course = 1; course <= 2; course += 1) {
+    const y = baseY - height * (course / 3);
+    const halfWidth = radius * (1 - course * 0.12);
+    dome.beginPath();
+    dome.moveTo(cx - halfWidth, y);
+    dome.lineTo(cx + halfWidth, y);
+    dome.strokePath();
+  }
+  objects.push(dome);
+
+  // Door at the bottom centre; the packed door art already carries its own pale rim.
+  objects.push(
+    scene.add
+      .image(cx, baseY, iceTexture("iglooDoor"))
+      .setOrigin(0.5, 1)
+      .setDisplaySize(width * 0.36, height * 0.62)
+      .setDepth(ART_DEPTH.decoration + 0.1)
+  );
+  return objects;
 }
 
 /**

@@ -150,9 +150,9 @@ export class StateRenderer {
       }
     }
 
-    // The Redux static art paints hazards as pits cut into the ground; the flat bands are only
-    // needed for the ice-cave theme (which has no hazard art yet) and the fallback path.
-    if (!this.artReady || level.theme === "ice-cave") {
+    // The static art paints hazards as pits cut into the ground for every theme; the flat bands are
+    // only needed on the fallback path (art still loading or failed to load).
+    if (!this.artReady) {
       for (const hazard of level.hazards) {
         graphics.fillStyle(hazard.kind === "lava" ? 0xe36f3d : 0x3f9dcc, 0.85);
         graphics.fillRect(hazard.x, hazard.y, hazard.width, hazard.height);
