@@ -61,7 +61,7 @@ const game = new Phaser.Game({
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   render: { antialias: true }
 });
-window.game = game;
+if (import.meta.env.DEV) window.game = game;
 game.registry.set("store", store);
 
 const runtime = createRuntime({
@@ -146,6 +146,9 @@ const sceneForScreen: Record<ScreenState, string> = {
 };
 function syncScene(): void {
   const key = sceneForScreen[store.getState().screen];
+  for (const scene of game.scene.getScenes(true)) {
+    if (scene.scene.key !== key) game.scene.stop(scene.scene.key);
+  }
   if (!game.scene.isActive(key) && !game.scene.isPaused(key)) game.scene.start(key);
 }
 store.subscribe(syncScene);
