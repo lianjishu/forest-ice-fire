@@ -33,6 +33,9 @@ export default defineConfig(({ mode }) => {
     build: {
       target: "es2023",
       sourcemap: true
+      // Vite's default build entry is the root `index.html` only; it does not glob other HTML files.
+      // `art-preview.html` is therefore served by `vite dev` from disk but never enters the
+      // production bundle. Verified by asserting dist/ has no art-preview.html after a build.
     }
   };
 });

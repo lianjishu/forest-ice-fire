@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { createActionSampler } from "./sampler";
 
@@ -43,5 +44,51 @@ describe("action sampler", () => {
     target.fire("keydown", key("KeyD"));
     target.fire("blur", {});
     expect(sampler.sample()).toEqual({ axis: 0, jumpHeld: false, jumpPressed: false });
+  });
+
+  it("keeps native Space activation on room/lobby buttons", () => {
+    const sampler = createActionSampler(window);
+    const region = document.createElement("section");
+    region.id = "room-view";
+    const button = document.createElement("button");
+    region.appendChild(button);
+    document.body.appendChild(region);
+    button.focus();
+
+    const space = new KeyboardEvent("keydown", { code: "Space", bubbles: true, cancelable: true });
+    button.dispatchEvent(space);
+    expect(space.defaultPrevented).toBe(false);
+    expect(sampler.sample()).toMatchObject({ jumpPressed: false, jumpHeld: false });
+
+    sampler.dispose();
+    region.remove();
+  });
+
+  it("takes over Space on a focused HUD pause button so it jumps instead of toggling pause", () => {
+    const sampler = createActionSampler(window);
+    const hud = document.createElement("section");
+    hud.id = "hud-view";
+    const pauseButton = document.createElement("button");
+    pauseButton.id = "pause-button";
+    hud.appendChild(pauseButton);
+    document.body.appendChild(hud);
+    pauseButton.focus();
+
+    const space = new KeyboardEvent("keydown", { code: "Space", bubbles: true, cancelable: true });
+    pauseButton.dispatchEvent(space);
+    expect(space.defaultPrevented).toBe(true);
+    expect(sampler.sample()).toMatchObject({ jumpPressed: true, jumpHeld: true });
+
+    sampler.dispose();
+    hud.remove();
+  });
+
+  it("still prevents the page default for Space outside UI controls", () => {
+    const sampler = createActionSampler(window);
+    const space = new KeyboardEvent("keydown", { code: "Space", bubbles: true, cancelable: true });
+    document.body.dispatchEvent(space);
+    expect(space.defaultPrevented).toBe(true);
+    expect(sampler.sample()).toMatchObject({ jumpPressed: true, jumpHeld: true });
+    sampler.dispose();
   });
 });

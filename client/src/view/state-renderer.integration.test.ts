@@ -23,15 +23,28 @@ interface FakeGraphics {
   clear: ReturnType<typeof vi.fn>;
   fillStyle: ReturnType<typeof vi.fn>;
   fillRect: ReturnType<typeof vi.fn>;
+  fillRoundedRect: ReturnType<typeof vi.fn>;
   fillCircle: ReturnType<typeof vi.fn>;
   fillEllipse: ReturnType<typeof vi.fn>;
   fillTriangle: ReturnType<typeof vi.fn>;
   lineStyle: ReturnType<typeof vi.fn>;
+  lineBetween: ReturnType<typeof vi.fn>;
   strokeRect: ReturnType<typeof vi.fn>;
   setDepth: ReturnType<typeof vi.fn>;
   setScrollFactor: ReturnType<typeof vi.fn>;
   setVisible: ReturnType<typeof vi.fn>;
   setAlpha: ReturnType<typeof vi.fn>;
+  destroy: ReturnType<typeof vi.fn>;
+}
+
+interface FakeText {
+  value: string;
+  color: string;
+  depth: number | null;
+  setOrigin: ReturnType<typeof vi.fn>;
+  setDepth: ReturnType<typeof vi.fn>;
+  setText: ReturnType<typeof vi.fn>;
+  setColor: ReturnType<typeof vi.fn>;
   destroy: ReturnType<typeof vi.fn>;
 }
 
@@ -67,10 +80,12 @@ function makeGraphics(): FakeGraphics {
     clear: vi.fn(record("clear")),
     fillStyle: vi.fn(record("fillStyle")),
     fillRect: vi.fn(record("fillRect")),
+    fillRoundedRect: vi.fn(record("fillRoundedRect")),
     fillCircle: vi.fn(record("fillCircle")),
     fillEllipse: vi.fn(record("fillEllipse")),
     fillTriangle: vi.fn(record("fillTriangle")),
     lineStyle: vi.fn(record("lineStyle")),
+    lineBetween: vi.fn(record("lineBetween")),
     strokeRect: vi.fn(record("strokeRect")),
     // Phaser's Graphics setters are chainable; the renderer relies on that for `setDepth`.
     setDepth: vi.fn(() => graphics),
@@ -108,11 +123,35 @@ function makeSprite(kind: "image" | "sprite", textureKey: string): FakeSprite {
   return sprite;
 }
 
+function makeText(value: string): FakeText {
+  const text: FakeText = {
+    value,
+    color: "",
+    depth: null,
+    setOrigin: vi.fn(() => text),
+    setDepth: vi.fn((depth: number) => {
+      text.depth = depth;
+      return text;
+    }),
+    setText: vi.fn((next: string) => {
+      text.value = next;
+      return text;
+    }),
+    setColor: vi.fn((next: string) => {
+      text.color = next;
+      return text;
+    }),
+    destroy: vi.fn()
+  };
+  return text;
+}
+
 /** A scene stub covering exactly the surface `StateRenderer` touches. */
 function makeScene(options: { json?: Record<string, unknown> } = {}) {
   const graphics = makeGraphics();
   const graphicsList: FakeGraphics[] = [];
   const sprites: FakeSprite[] = [];
+  const texts: FakeText[] = [];
   const scene = {
     cameras: {
       main: {
@@ -127,6 +166,11 @@ function makeScene(options: { json?: Record<string, unknown> } = {}) {
         const next = graphicsList.length === 0 ? graphics : makeGraphics();
         graphicsList.push(next);
         return next;
+      }),
+      text: vi.fn((_x: number, _y: number, value: string, _style?: unknown) => {
+        const text = makeText(value);
+        texts.push(text);
+        return text;
       }),
       image: vi.fn((_x: number, _y: number, key: string) => {
         const sprite = makeSprite("image", key);
@@ -154,7 +198,7 @@ function makeScene(options: { json?: Record<string, unknown> } = {}) {
     },
     time: { now: 0 }
   };
-  return { scene: scene as unknown as Phaser.Scene, graphics, graphicsList, sprites };
+  return { scene: scene as unknown as Phaser.Scene, graphics, graphicsList, sprites, texts };
 }
 
 const LEVEL: Level = LEVELS.find((level) => level.id === "forest-01")!;
@@ -243,6 +287,54 @@ describe("state renderer integration", () => {
     renderer.updatePlayers([PLAYER], [], [checkpointId]);
 
     expect(graphics.clear).toHaveBeenCalled();
+  });
+
+  it("labels checkpoints as inactive until activated and exits by element", () => {
+    const { scene, texts } = makeScene();
+    const renderer = new StateRenderer(scene);
+    renderer.draw({ level: LEVEL, players: [], collectedGemIds: [], activatedCheckpointIds: [] });
+
+    const inactiveCount = LEVEL.checkpoints.length;
+    expect(texts.filter((text) => text.value === "检查点 · 未激活")).toHaveLength(inactiveCount);
+    expect(texts.some((text) => text.value === "火 · 出口")).toBe(true);
+    expect(texts.some((text) => text.value === "冰 · 出口")).toBe(true);
+
+    const checkpointId = LEVEL.checkpoints[0]!.id;
+    renderer.updatePlayers([PLAYER], [], [checkpointId]);
+
+    // Repainting must update the existing label in place rather than stacking a duplicate.
+    expect(texts).toHaveLength(inactiveCount + LEVEL.exits.length);
+    expect(texts.filter((text) => text.value === "检查点 · 已激活")).toHaveLength(1);
+    expect(texts.filter((text) => text.value === "检查点 · 未激活")).toHaveLength(
+      inactiveCount - 1
+    );
+  });
+
+  it("draws a check badge once a checkpoint is activated", () => {
+    const { scene, graphics } = makeScene();
+    const renderer = new StateRenderer(scene);
+    renderer.draw({ level: LEVEL, players: [], collectedGemIds: [], activatedCheckpointIds: [] });
+    // Inactive checkpoints still draw their pedestal and banner outline.
+    expect(graphics.fillRoundedRect).toHaveBeenCalled();
+    expect(graphics.strokeRect).toHaveBeenCalled();
+    graphics.lineBetween.mockClear();
+
+    const checkpointId = LEVEL.checkpoints[0]!.id;
+    renderer.updatePlayers([PLAYER], [], [checkpointId]);
+
+    // Two strokes form the check mark; draws an active checkpoint and nothing else.
+    expect(graphics.lineBetween).toHaveBeenCalledTimes(2);
+  });
+
+  it("removes floating labels when the renderer is destroyed", () => {
+    const { scene, texts } = makeScene();
+    const renderer = new StateRenderer(scene);
+    renderer.draw({ level: LEVEL, players: [], collectedGemIds: [], activatedCheckpointIds: [] });
+
+    renderer.destroy();
+
+    expect(texts).toHaveLength(LEVEL.checkpoints.length + LEVEL.exits.length);
+    expect(texts.every((text) => text.destroy.mock.calls.length > 0)).toBe(true);
   });
 
   it("keeps the dynamic layer stable when the same ids arrive in a different order", () => {

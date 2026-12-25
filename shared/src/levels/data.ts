@@ -51,7 +51,7 @@ export const FOREST_LEVEL: Level = LevelSchema.parse({
   decorations: [
     { id: "forest-tree-1", kind: "tree", x: 256, y: 656, scale: 1.2 },
     { id: "forest-tree-2", kind: "tree", x: 1120, y: 656, scale: 0.9 },
-    { id: "forest-rock-1", kind: "rock", x: 2048, y: 656, scale: 0.8 }
+    { id: "forest-rock-1", kind: "rock", x: 2080, y: 656, scale: 0.8 }
   ],
   teachingHints: [
     { id: "forest-hint-move", text: "A/D 或方向键移动，空格跳跃", x: 224, y: 520 },
@@ -111,7 +111,7 @@ export const ICE_CAVE_LEVEL: Level = LevelSchema.parse({
   decorations: [
     { id: "ice-crystal-1", kind: "crystal", x: 320, y: 656, scale: 1.1 },
     { id: "ice-crystal-2", kind: "crystal", x: 1728, y: 656, scale: 1.4 },
-    { id: "ice-ruin-1", kind: "ruin", x: 2512, y: 656, scale: 1 }
+    { id: "ice-ruin-1", kind: "ruin", x: 2340, y: 656, scale: 1 }
   ],
   teachingHints: [
     { id: "ice-hint-routes", text: "高低路线各有宝石，等待同伴后再前进", x: 480, y: 340 },
@@ -173,7 +173,7 @@ export const FIRE_LEVEL: Level = LevelSchema.parse({
   ],
   decorations: [
     { id: "fire-torch-1", kind: "torch", x: 320, y: 656, scale: 1 },
-    { id: "fire-ruin-1", kind: "ruin", x: 1504, y: 656, scale: 1.3 },
+    { id: "fire-ruin-1", kind: "ruin", x: 1600, y: 656, scale: 1.3 },
     { id: "fire-torch-2", kind: "torch", x: 2704, y: 656, scale: 1.2 }
   ],
   teachingHints: [

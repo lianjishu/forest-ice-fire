@@ -27,6 +27,11 @@ export class GameplayScene extends Phaser.Scene {
   }
 
   create(): void {
+    // A stopped scene keeps its instance, so every per-match cache from the previous match must be
+    // cleared here. Otherwise starting a second match on the same level leaves levelHash equal to
+    // the snapshot hash and update() skips the static draw, leaving only dynamic characters on a
+    // blank background.
+    this.resetSceneCaches();
     StateRenderer.prepare(this);
     this.stateRenderer = new StateRenderer(this);
     this.separationIndicator = new SeparationIndicatorRenderer(this);
@@ -46,11 +51,24 @@ export class GameplayScene extends Phaser.Scene {
     this.applyCamera(0);
   }
 
+  private resetSceneCaches(): void {
+    this.level = null;
+    this.levelHash = null;
+    this.resetKey = null;
+    this.previousServerTick = -1;
+    this.previousPositions.clear();
+    this.previousEpochs.clear();
+    this.lastPlayers = [];
+  }
+
   private onShutdown(): void {
     this.reducedMotionQuery?.removeEventListener("change", this.onReducedMotionChange);
     this.scale.off(Phaser.Scale.Events.RESIZE, this.onResize, this);
     this.separationIndicator?.destroy();
+    this.separationIndicator = null;
     this.stateRenderer?.destroy();
+    this.stateRenderer = null;
+    this.resetSceneCaches();
   }
 
   update(_time: number, delta: number): void {

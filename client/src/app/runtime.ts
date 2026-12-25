@@ -70,6 +70,7 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
   const correction = new CorrectionController();
   let localId: string | null = deps.store.getState().localPlayerId;
   let configuredRoomId: string | null = null;
+  let configuredPlayerId: string | null = null;
   let epoch = 0;
   let lastEventSeq = 0;
   let lastSnapshot: GameSnapshot | null = null;
@@ -267,7 +268,13 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
 
   function startSender(): void {
     const state = deps.store.getState();
-    if (state.connection !== "connected" || state.snapshot?.phase !== "playing") return;
+    if (
+      state.connection !== "connected" ||
+      state.screen !== "game" ||
+      state.snapshot?.phase !== "playing"
+    ) {
+      return;
+    }
     deps.sender.start(() => deps.sender.current);
   }
 
@@ -353,15 +360,33 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
     deps.game.registry.set("renderFrame", frame);
   }
 
+  function configureSenderIdentity(): void {
+    const state = deps.store.getState();
+    const roomId = state.room?.roomId;
+    if (
+      !roomId ||
+      !state.localPlayerId ||
+      (roomId === configuredRoomId && state.localPlayerId === configuredPlayerId)
+    ) {
+      return;
+    }
+    localId = state.localPlayerId;
+    configuredRoomId = roomId;
+    configuredPlayerId = state.localPlayerId;
+    deps.sender.configure(roomId, localId);
+  }
+
+  let previousScreen = deps.store.getState().screen;
   const unsubscribe = deps.store.subscribe(() => {
     const state = deps.store.getState();
-    const roomId = state.room?.roomId ?? "";
-    if (roomId && roomId !== configuredRoomId && state.localPlayerId) {
-      localId = state.localPlayerId;
-      configuredRoomId = roomId;
-      deps.sender.configure(roomId, localId);
+    configureSenderIdentity();
+    if (state.screen !== "game") {
+      deps.sender.clear();
+      deps.sampler.clear();
+    } else if (previousScreen !== "game") {
+      startSender();
     }
-    if (state.screen !== "game") deps.sender.clear();
+    previousScreen = state.screen;
   });
   timer = schedule(() => {
     predictionTick();
@@ -378,7 +403,7 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
         case "room:credentials": {
           const credentials = payload as ServerEventPayloads["room:credentials"];
           epoch = credentials.connectionEpoch;
-          deps.sender.configure(deps.store.getState().room?.roomId ?? "", credentials.playerId);
+          configureSenderIdentity();
           deps.sender.resetConnectionEpoch(epoch);
           break;
         }
@@ -387,7 +412,7 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
           epoch = credentials.connectionEpoch;
           localId = credentials.playerId;
           resetHistory();
-          deps.sender.configure(deps.store.getState().room?.roomId ?? "", localId);
+          configureSenderIdentity();
           deps.sender.resetConnectionEpoch(epoch);
           break;
         }

@@ -20,6 +20,7 @@ import { createOverlayController } from "./ui/overlay-controller";
 import { LobbyScene } from "./view/lobby-scene";
 import { RoomPreviewScene } from "./view/room-preview-scene";
 import { GameplayScene } from "./view/gameplay-scene";
+import { syncManagedScene } from "./view/scene-sync";
 
 declare global {
   interface Window {
@@ -45,7 +46,8 @@ const screenController = new ScreenController(
     emit: (event, payload) => connection.emit(event, payload),
     readRoomSession: () => readRoomSession(sessionStorage),
     saveRoomSession: (session) => saveRoomSession(sessionStorage, session),
-    clearRoomSession: () => clearRoomSession(sessionStorage)
+    clearRoomSession: () => clearRoomSession(sessionStorage),
+    savePreferences: (prefs) => savePreferences(localStorage, prefs)
   },
   preferences
 );
@@ -60,7 +62,7 @@ const game = new Phaser.Game({
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   render: { antialias: true }
 });
-window.game = game;
+if (import.meta.env.DEV) window.game = game;
 game.registry.set("store", store);
 
 const runtime = createRuntime({
@@ -144,8 +146,7 @@ const sceneForScreen: Record<ScreenState, string> = {
   result: "gameplay"
 };
 function syncScene(): void {
-  const key = sceneForScreen[store.getState().screen];
-  if (!game.scene.isActive(key) && !game.scene.isPaused(key)) game.scene.start(key);
+  syncManagedScene(game.scene, sceneForScreen[store.getState().screen]);
 }
 store.subscribe(syncScene);
 game.events.once("ready", syncScene);

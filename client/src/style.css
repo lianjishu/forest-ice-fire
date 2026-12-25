@@ -263,8 +263,7 @@ h2 {
   color: var(--ink-muted);
   font-size: 12px;
 }
-.field-label,
-.element-picker legend {
+.field-label {
   display: block;
   margin: 16px 0 8px;
   color: var(--ink);
@@ -295,69 +294,6 @@ a:focus-visible {
 }
 .stage-wrap button:focus-visible {
   outline-color: var(--gold);
-}
-
-.element-picker {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  padding: 0;
-  border: 0;
-}
-.element-picker legend {
-  padding: 0;
-}
-.element-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--field-line);
-  border-radius: 10px;
-  background: var(--field);
-  cursor: pointer;
-}
-.element-option:has(input:checked) {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  box-shadow: 0 0 0 1px var(--accent) inset;
-}
-.element-option input {
-  position: absolute;
-  opacity: 0;
-}
-.element-option:has(input:focus-visible) {
-  outline: 2px solid var(--page-gold);
-  outline-offset: 2px;
-}
-.element-symbol {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: #fde3d2;
-  color: var(--fire-text);
-  font-family: var(--font-serif);
-  font-weight: 700;
-}
-.ice .element-symbol {
-  background: #d9effa;
-  color: var(--ice-text);
-}
-.element-option strong,
-.element-option small {
-  display: block;
-}
-.element-option strong {
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 700;
-}
-.element-option small {
-  margin-top: 3px;
-  color: var(--ink-muted);
-  font-size: 10px;
 }
 
 .button {
@@ -501,13 +437,42 @@ a:focus-visible {
   letter-spacing: 0.2em;
 }
 
+/* Room overlay: floats over the shared 16:9 stage, never expands the page. Pointer events are
+   disabled on the backdrop so the in-game canvas below still receives mouse input during
+   transitions, then re-enabled for actual interactive controls. */
 .room-view {
-  padding: 22px 0 18px;
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  padding: 18px;
+  pointer-events: none;
+}
+.room-content {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 10px;
+}
+.room-view button,
+.room-view [role="button"],
+.room-view input,
+.character-panel {
+  pointer-events: auto;
+}
+.room-header,
+.player-strip,
+.hero-prompt,
+.character-panel-head {
+  flex-shrink: 0;
 }
 .room-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #eff9f2e8;
 }
 .room-title {
   display: flex;
@@ -521,6 +486,45 @@ a:focus-visible {
   font-family: var(--font-mono);
   font-size: 24px;
   letter-spacing: 0.18em;
+}
+.room-code {
+  position: relative;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+.room-code:hover,
+.room-code:focus-visible {
+  color: var(--page-gold);
+  outline: none;
+}
+.room-code::after {
+  content: "复制";
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  translate: 10px -50%;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(14, 36, 25, 0.72);
+  color: var(--mint);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+.room-code:hover::after,
+.room-code:focus-visible::after {
+  opacity: 1;
+}
+.room-code[data-copied="true"] {
+  color: #14532d;
+}
+.room-code[data-copied="true"]::after {
+  content: "已复制";
+  opacity: 1;
 }
 .room-controls {
   display: flex;
@@ -556,7 +560,6 @@ a:focus-visible {
   display: grid;
   grid-template-columns: 1fr 70px 1fr;
   align-items: center;
-  margin-top: 18px;
 }
 .player-seat {
   display: flex;
@@ -566,7 +569,7 @@ a:focus-visible {
   padding: 14px 18px;
   border: 1px solid var(--card-line);
   border-radius: 12px;
-  background: #fbfdf8f2;
+  background: #f8fffaed;
 }
 .player-seat[data-element="fire"] {
   border-left: 3px solid var(--fire);
@@ -610,12 +613,57 @@ a:focus-visible {
   letter-spacing: 0.15em;
   text-align: center;
 }
+/* Call to action above the hero grid, in the gap between the player strip and the panel. */
+.hero-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--accent-text);
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.hero-prompt::before,
+.hero-prompt::after {
+  content: "";
+  width: 46px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+}
+.hero-prompt-arrow {
+  display: inline-block;
+  font-family: var(--font-sans);
+  transform: translateY(1px);
+  animation: hero-prompt-nudge 1.4s ease-in-out infinite;
+}
+@keyframes hero-prompt-nudge {
+  0%,
+  100% {
+    transform: translateY(1px);
+  }
+  50% {
+    transform: translateY(5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-prompt-arrow {
+    animation: none;
+  }
+}
 .character-panel {
-  margin-top: 14px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 0;
   padding: 10px 14px 12px;
   border: 1px solid #2d493d;
   border-radius: 12px;
-  background: #0d1d19cc;
+  overflow: hidden;
+  background: #0d1d19ed;
 }
 .character-panel-head {
   display: flex;
@@ -638,7 +686,17 @@ a:focus-visible {
 }
 .character-grid {
   display: grid;
+  flex: 1;
+  min-height: 0;
   gap: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  /* Leave enough inset for the full focus ring: global outline is 2px with offset 3px, so
+     the ring extends 5px beyond the card border. Reserve 5px on every side and compensate
+     with a matching negative margin so the cards still align with the panel edges. */
+  padding: 5px;
+  margin: -5px;
 }
 .character-row {
   display: grid;
@@ -736,16 +794,26 @@ a:focus-visible {
   color: #d8b878;
 }
 
+/* 16:9 stage sized by BOTH axes so the ratio holds on every desktop viewport. Width is the
+   limiting axis when vertical room runs out: it is capped by the available height × 16/9 so
+   aspect-ratio never gets distorted by a fixed height. Centered horizontally within the shell.
+   `--stage-reserved-y` is the shell padding + topbar height; calibrated per breakpoint below. */
 .stage-wrap {
+  --stage-reserved-y: 96px;
   position: relative;
+  isolation: isolate;
   overflow: hidden;
+  width: min(100%, calc((100dvh - var(--stage-reserved-y)) * 16 / 9));
+  margin-inline: auto;
+  aspect-ratio: 16 / 9;
   border: 1px solid #345448;
   border-radius: 12px;
   background: #081713;
   box-shadow: 0 28px 80px #0006;
 }
 .game-frame {
-  aspect-ratio: 16 / 9;
+  position: absolute;
+  inset: 0;
 }
 .game-frame canvas {
   display: block;
@@ -952,6 +1020,10 @@ kbd {
   .topbar {
     padding-bottom: 12px;
   }
+  .stage-wrap {
+    /* shell padding (18+12) + topbar (~14 + 12 + 1) ≈ 57px, padded for safe margin. */
+    --stage-reserved-y: 80px;
+  }
   .lobby {
     padding: 16px 0 12px;
   }
@@ -961,8 +1033,7 @@ kbd {
   .card-heading {
     margin-bottom: 16px;
   }
-  .field-label,
-  .element-picker legend {
+  .field-label {
     margin: 12px 0 6px;
   }
   #create-room {
@@ -988,6 +1059,12 @@ kbd {
   .topbar {
     padding-bottom: 8px;
   }
+  .stage-wrap {
+    /* At 960x600 and below, reserve enough vertical room that the card grid must scroll
+       internally instead of expanding the page. shell (12+8) + topbar (~14+8+1) = 43px;
+       the extra headroom keeps the room overlay compact enough to need scrolling. */
+    --stage-reserved-y: 160px;
+  }
   .lobby {
     padding: 10px 0 8px;
   }
@@ -1005,15 +1082,11 @@ kbd {
   .card-heading {
     margin-bottom: 10px;
   }
-  .field-label,
-  .element-picker legend {
+  .field-label {
     margin: 9px 0 5px;
   }
   input:not([type="radio"]) {
     height: 38px;
-  }
-  .element-option {
-    padding: 8px 10px;
   }
   .button {
     min-height: 38px;

@@ -12,15 +12,28 @@ export interface ActionSampler {
   dispose(): void;
 }
 
+/**
+ * Non-gameplay UI regions whose buttons/links should keep native Space activation. The HUD is
+ * deliberately excluded: while playing, a focused #pause-button must still jump, never toggle pause.
+ */
+const NATIVE_SPACE_REGIONS = "#lobby-view, #room-view, #pause-view, #result-view, #reconnect-view";
+
+/** Elements that activate themselves natively when Space is pressed outside gameplay input. */
+function isNativeActivationTarget(target: EventTarget | null): boolean {
+  if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;
+  const control = target.closest("button, a[href]");
+  return control !== null && control.closest(NATIVE_SPACE_REGIONS) !== null;
+}
+
 export function createActionSampler(target: Window = window): ActionSampler {
   const held = new Set<string>();
   let jumpPressed = false;
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (isEditableTarget(event.target) || !isGameplayKey(event.code)) return;
-    if (typeof HTMLButtonElement !== "undefined" && event.target instanceof HTMLButtonElement) {
-      event.preventDefault();
-    }
+    // Leave Space alone when it is the browser's native activation for a focused button/link, so
+    // room and HUD controls still respond to the keyboard while the gameplay sampler is attached.
+    if (event.code === "Space" && isNativeActivationTarget(event.target)) return;
     if (KEY_ACTIONS[event.code as keyof typeof KEY_ACTIONS] === "jump" && !held.has(event.code)) {
       jumpPressed = true;
     }

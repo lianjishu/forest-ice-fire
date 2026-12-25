@@ -5,35 +5,23 @@ import type { UiCommands, UiView } from "./types";
 
 const ROOM_CODE_PATTERN = /^[A-Z0-9]{6}$/;
 
-export interface LobbyViewOptions {
-  /**
-   * Called whenever `.stage-wrap` is shown or hidden. The Phaser `Scale.FIT` canvas has to
-   * recompute its size once the frame is visible again, and `ui/` must not import Phaser.
-   */
-  onStageVisibilityChange?(visible: boolean): void;
-}
-
-export function createLobbyView(
-  root: HTMLElement,
-  commands: UiCommands,
-  options: LobbyViewOptions = {}
-): UiView {
+export function createLobbyView(root: HTMLElement, commands: UiCommands): UiView {
   const form = root.querySelector<HTMLFormElement>("#lobby-form")!;
   const name = root.querySelector<HTMLInputElement>("#display-name")!;
   const code = root.querySelector<HTMLInputElement>("#room-code")!;
   const create = root.querySelector<HTMLButtonElement>("#create-room")!;
   const join = root.querySelector<HTMLButtonElement>("#join-room")!;
-  // `.stage-wrap` and `.loader` live outside `#lobby-view`, so they are selected from the
-  // document rather than from `root`.
-  const stage = document.querySelector<HTMLElement>(".stage-wrap");
+  // The loader lives outside `#lobby-view`, so it is selected from the document.
   const loader = document.querySelector<HTMLElement>(".loader");
   const preferences = readPreferences(localStorage);
   if (preferences) name.value = preferences.displayName;
-  let selected = preferences?.element ?? "fire";
+  // The element is no longer chosen in the lobby: it is decided by the hero picked in the room.
+  // Creating a room seeds the host with fire, and the join retry (in ScreenController) falls back
+  // to the other element when this one is already taken.
+  const selected = "fire" as const;
   let submitting = false;
   let connected = false;
   let visible = true;
-  let stageHidden: boolean | null = null;
 
   const motion = createLobbyMotion();
 
@@ -52,21 +40,7 @@ export function createLobbyView(
   };
   code.addEventListener("input", onCodeInput);
 
-  const radios = Array.from(root.querySelectorAll<HTMLInputElement>("input[name=element]"));
-  const onRadioChange = (event: Event): void => {
-    const radio = event.currentTarget as HTMLInputElement;
-    if (!radio.checked) return;
-    selected = radio.value as "fire" | "ice";
-    motion.selectElement(selected);
-    savePreferences(localStorage, {
-      displayName: name.value.trim() || "Player",
-      element: selected
-    });
-  };
-  for (const radio of radios) {
-    radio.checked = radio.value === selected;
-    radio.addEventListener("change", onRadioChange);
-  }
+  // Keep the page accent on fire; nothing in the lobby switches it any more.
   motion.selectElement(selected);
 
   const onNameChange = (): void => {
@@ -101,14 +75,6 @@ export function createLobbyView(
       root.hidden = state.screen !== "lobby" || state.fatal;
       // The loading panel belongs to the homepage, so it follows the lobby's visibility.
       if (loader) loader.hidden = root.hidden;
-      // The stage is hidden while the lobby shows. A fatal error keeps it visible so the
-      // blocking notice still has a surface to render on.
-      const hideStage = state.screen === "lobby" && !state.fatal;
-      if (stage && stageHidden !== hideStage) {
-        stage.hidden = hideStage;
-        stageHidden = hideStage;
-        options.onStageVisibilityChange?.(!hideStage);
-      }
       const nextVisible = !root.hidden;
       if (nextVisible !== visible) {
         visible = nextVisible;
@@ -116,14 +82,12 @@ export function createLobbyView(
         else motion.pause();
       }
       connected = state.connection === "connected";
-      if (state.error) submitting = false;
+      if (state.error || (state.screen === "lobby" && !state.room)) submitting = false;
       create.disabled = submitting || !connected;
       refreshJoin();
-      if (state.room && !submitting) submitting = false;
     },
     dispose() {
       code.removeEventListener("input", onCodeInput);
-      for (const radio of radios) radio.removeEventListener("change", onRadioChange);
       name.removeEventListener("change", onNameChange);
       form.removeEventListener("submit", onSubmit);
       root.removeEventListener("pointerdown", onPointerDown);

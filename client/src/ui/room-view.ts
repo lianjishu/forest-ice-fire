@@ -18,6 +18,7 @@ export function createRoomView(root: HTMLElement, commands: UiCommands): UiView 
   ];
   const ready = root.querySelector<HTMLButtonElement>("#ready-button")!;
   const leave = root.querySelector<HTMLButtonElement>("#leave-button")!;
+  const heroPrompt = root.querySelector<HTMLElement>("#hero-prompt");
   const previews = createCharacterPreviews(root);
 
   const cardElements = new Map<Character, HTMLButtonElement>();
@@ -37,18 +38,63 @@ export function createRoomView(root: HTMLElement, commands: UiCommands): UiView 
   ready.addEventListener("click", onReady);
   leave.addEventListener("click", onLeave);
 
+  // Click the room code to copy it, with a short "已复制" confirmation. Falls back to a
+  // hidden textarea selection on browsers that block the async clipboard API (e.g. plain http).
+  let currentCode = "";
+  let copyResetTimer: number | undefined;
+  const copyCode = async () => {
+    if (!currentCode) return;
+    let copied: boolean;
+    try {
+      await navigator.clipboard.writeText(currentCode);
+      copied = true;
+    } catch {
+      try {
+        const helper = document.createElement("textarea");
+        helper.value = currentCode;
+        helper.setAttribute("readonly", "");
+        helper.style.position = "fixed";
+        helper.style.opacity = "0";
+        document.body.appendChild(helper);
+        helper.select();
+        copied = document.execCommand("copy");
+        document.body.removeChild(helper);
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied) return;
+    code.dataset.copied = "true";
+    if (copyResetTimer) window.clearTimeout(copyResetTimer);
+    copyResetTimer = window.setTimeout(() => {
+      delete code.dataset.copied;
+      copyResetTimer = undefined;
+    }, 1400);
+  };
+  const onCodeClick = () => {
+    void copyCode();
+  };
+  const onCodeKey = (event: KeyboardEvent) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      void copyCode();
+    }
+  };
+  code.addEventListener("click", onCodeClick);
+  code.addEventListener("keydown", onCodeKey);
+
   return {
     update(state: AppState) {
       const room = state.room;
-      const visible = Boolean(room) && state.screen !== "result" && !state.fatal;
+      const visible = Boolean(room) && state.screen === "room" && !state.fatal;
       root.hidden = !visible;
       // The live card previews only matter while choosing in the room. They keep animating
-      // six canvases at 60 fps, so pause them once the match starts (the room strip stays
-      // visible during play for context).
+      // six canvases at 60 fps, so pause them once the match starts.
       if (Boolean(room) && state.screen === "room" && !state.fatal) previews.start();
       else previews.stop();
       if (!room) return;
 
+      currentCode = room.roomCode;
       code.textContent = room.roomCode;
       room.players.forEach((player, index) => {
         const seat = seats[index];
@@ -92,6 +138,8 @@ export function createRoomView(root: HTMLElement, commands: UiCommands): UiView 
         ready.dataset.next = String(!local.ready);
       }
       ready.disabled = state.connection !== "connected" || !local || !isSelectionPhase(room.phase);
+      // The "请选择你的英雄！" prompt only makes sense while choosing; hide it once locked/ready.
+      if (heroPrompt) heroPrompt.hidden = !isSelectionPhase(room.phase) || Boolean(local?.ready);
     },
     dispose() {
       previews.dispose();
@@ -100,6 +148,9 @@ export function createRoomView(root: HTMLElement, commands: UiCommands): UiView 
       }
       ready.removeEventListener("click", onReady);
       leave.removeEventListener("click", onLeave);
+      code.removeEventListener("click", onCodeClick);
+      code.removeEventListener("keydown", onCodeKey);
+      if (copyResetTimer) window.clearTimeout(copyResetTimer);
     }
   };
 }

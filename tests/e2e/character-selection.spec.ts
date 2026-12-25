@@ -10,9 +10,10 @@ import {
 /**
  * Character selection: six characters, each tied to one element, exclusive across the room.
  *
- * The room view is the only place the choice is made; the lobby still picks an element and the
- * server derives the default character. These tests use the real UI, so they also cover the
- * character panel's card states and the room preview.
+ * The room view is the only place the choice is made; picking a hero also picks its element. The
+ * lobby no longer selects an element, so the server seeds the host with fire and the guest with
+ * the other element, and each starts on that element's default character. These tests use the
+ * real UI, so they also cover the character panel's card states and the room preview.
  */
 
 test("each player can pick a different character and both see the choice", async ({
@@ -25,7 +26,7 @@ test("each player can pick a different character and both see the choice", async
   const code = await createRoom(host, "Host");
   await joinRoom(guest, code, "Guest");
 
-  // The lobby only picks an element, so the server assigns the default character.
+  // No element is picked in the lobby, so each seat starts on its element's default character.
   const hostDefault = host.locator('.character-card[data-character="fire-kenney"]');
   const guestDefault = guest.locator('.character-card[data-character="ice-kenney"]');
   await expect(hostDefault).toHaveAttribute("aria-pressed", "true");

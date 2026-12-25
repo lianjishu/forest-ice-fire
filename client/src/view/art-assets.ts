@@ -263,6 +263,39 @@ export function preloadArt(scene: Phaser.Scene): void {
   }
 }
 
+/**
+ * WebGL `CLAMP_TO_EDGE` (`Phaser.Textures.WrapMode.CLAMP_TO_EDGE`).
+ *
+ * Kept as a plain literal so this module stays free of a runtime `phaser` import (unit tests load
+ * it in Node, where the Phaser bundle expects a browser).
+ */
+const WRAP_CLAMP_TO_EDGE = 33071;
+
+/**
+ * Clamp every level-tile texture to its edges instead of repeating.
+ *
+ * Phaser uploads power-of-two textures with `REPEAT` wrapping. The 128x128 Redux tiles keep
+ * transparent rows under their visible art (`grassHalf_mid.png` is opaque only in rows 0..73)
+ * and bright grass-green rows on top. When such a tile is stretched to a platform's 32 px box
+ * and the box's bottom edge lands on a certain subpixel row, the bilinear filter on that last
+ * pixel row samples past the texture edge and wraps around to the green top row - drawing a
+ * faint 1-3 px grass-green line as wide as the platform, detached below it. Clamping the wrap
+ * mode keeps the edge sample inside the transparent bottom row, so the line disappears.
+ *
+ * Call once after the loader has finished (e.g. from `Scene.create`), before building level art.
+ */
+export function clampTileTextureWrap(scene: Phaser.Scene): void {
+  const keys = [
+    ...ICE_TILE_NAMES.map(iceTexture),
+    ...FOREST_TILE_NAMES.map(forestTexture),
+    ...FIRE_TILE_NAMES.map(fireTexture)
+  ];
+  for (const key of keys) {
+    if (!scene.textures.exists(key)) continue;
+    scene.textures.get(key).setWrap(WRAP_CLAMP_TO_EDGE, WRAP_CLAMP_TO_EDGE);
+  }
+}
+
 /** Queue all six characters' source art: Kenney poses, option-A pose sets and 3D strips. */
 export function preloadCharacterArt(scene: Phaser.Scene): void {
   for (const pose of KENNEY_POSES) {
