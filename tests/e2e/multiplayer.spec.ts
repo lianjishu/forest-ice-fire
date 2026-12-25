@@ -106,7 +106,8 @@ test("two desktop players can create, join, move, pause, and reconnect", async (
 
   const roomBeforeRefresh = await host.locator("#room-code-display").textContent();
   await host.reload();
-  await expect(host.locator("#room-view")).toBeVisible({ timeout: 10_000 });
+  // Reconnect restores the active match, not the selection room. The overlay must stay hidden.
+  await expect(host.locator("#room-view")).toBeHidden({ timeout: 10_000 });
   await expect(host.locator("#room-code-display")).toHaveText(roomBeforeRefresh ?? "");
   await expect(host.locator("#hud-view")).toBeVisible({ timeout: 10_000 });
   await expect(host.locator("#seat-0 [data-name]")).toHaveText("<b>Host</b>");

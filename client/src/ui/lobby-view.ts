@@ -82,10 +82,9 @@ export function createLobbyView(root: HTMLElement, commands: UiCommands): UiView
         else motion.pause();
       }
       connected = state.connection === "connected";
-      if (state.error) submitting = false;
+      if (state.error || (state.screen === "lobby" && !state.room)) submitting = false;
       create.disabled = submitting || !connected;
       refreshJoin();
-      if (state.room && !submitting) submitting = false;
     },
     dispose() {
       code.removeEventListener("input", onCodeInput);

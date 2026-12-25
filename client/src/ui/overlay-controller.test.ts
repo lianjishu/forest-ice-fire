@@ -95,4 +95,35 @@ describe("overlay stage visibility", () => {
     store.setState({ screen: "lobby" });
     expect(refresh).toHaveBeenCalledTimes(2);
   });
+
+  it("enables create and join after returning from a room", () => {
+    const store = createAppStore({ connection: "connected", screen: "lobby" });
+    createOverlayController(document.querySelector("main")!, store, commands);
+    document.querySelector<HTMLInputElement>("#display-name")!.value = "Host";
+    document.querySelector<HTMLInputElement>("#room-code")!.value = "ABC234";
+    document.querySelector<HTMLInputElement>("#room-code")!.dispatchEvent(new Event("input"));
+    document.querySelector<HTMLButtonElement>("#create-room")!.click();
+    store.setState({ screen: "room", room: createTestRoom() });
+    store.setState({ screen: "lobby", room: null });
+    expect(document.querySelector<HTMLButtonElement>("#create-room")!.disabled).toBe(false);
+    expect(document.querySelector<HTMLButtonElement>("#join-room")!.disabled).toBe(false);
+  });
+
+  it("re-enables room creation after a failed join", () => {
+    const store = createAppStore({ connection: "connected", screen: "lobby" });
+    createOverlayController(document.querySelector("main")!, store, commands);
+    document.querySelector<HTMLInputElement>("#display-name")!.value = "Guest";
+    document.querySelector<HTMLInputElement>("#room-code")!.value = "ABC234";
+    document.querySelector<HTMLInputElement>("#room-code")!.dispatchEvent(new Event("input"));
+    document.querySelector<HTMLButtonElement>("#join-room")!.click();
+    store.setState({
+      error: {
+        protocolVersion: 2,
+        code: "ROOM_NOT_FOUND",
+        message: "Room not found",
+        retryable: true
+      }
+    });
+    expect(document.querySelector<HTMLButtonElement>("#create-room")!.disabled).toBe(false);
+  });
 });

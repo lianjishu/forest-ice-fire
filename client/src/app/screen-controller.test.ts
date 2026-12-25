@@ -119,6 +119,28 @@ describe("screen controller", () => {
     expect(store.getState().screen).toBe("room");
   });
 
+  it("resets the element retry for a fresh join after leaving", () => {
+    const { controller, emit } = setup();
+    const elementTaken = {
+      protocolVersion: PROTOCOL_VERSION,
+      code: "ELEMENT_TAKEN",
+      message: "Element taken",
+      retryable: true
+    } as const;
+    controller.joinRoom("ABC234", "Guest", "fire");
+    controller.applyServerEvent("protocol:error", elementTaken);
+    controller.applyServerEvent("room:state", room());
+    controller.leaveRoom();
+    controller.joinRoom("ABC234", "Guest", "fire");
+    controller.applyServerEvent("protocol:error", elementTaken);
+    expect(emit).toHaveBeenLastCalledWith("room:join", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomCode: "ABC234",
+      displayName: "Guest",
+      preferredElement: "ice"
+    });
+  });
+
   it("reconnects with a saved token and requires reconnected plus full-state", () => {
     const { store, controller, emit } = setup({
       roomCode: "ABC234",

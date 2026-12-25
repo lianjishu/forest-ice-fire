@@ -280,6 +280,7 @@ export class ScreenController {
       });
     }
     this.joining = false;
+    this.joinRetried = false;
     this.store.setState({
       room,
       connection: "connected",

@@ -152,6 +152,28 @@ describe("runtime", () => {
     runtime.dispose();
   });
 
+  it("reconfigures the sender when rejoining the same room with a new player id", () => {
+    const { store, emit, runtime, tick, advance, fireSenderInterval } = setup();
+    store.setState({ screen: "room", room: createTestRoom() });
+    store.setState({ localPlayerId: "p2" });
+    runtime.applyServerEvent("room:credentials", {
+      protocolVersion: PROTOCOL_VERSION,
+      roomId: "room",
+      playerId: "p2",
+      connectionEpoch: 1,
+      reconnectToken: "a".repeat(20)
+    });
+    store.setState({ screen: "game", snapshot: fullState() });
+    advance(100);
+    tick();
+    fireSenderInterval();
+    expect(emit).toHaveBeenLastCalledWith(
+      "player:input",
+      expect.objectContaining({ roomId: "room", playerId: "p2" })
+    );
+    runtime.dispose();
+  });
+
   it("does not send movement from a waiting room with a stale playing snapshot", () => {
     const { store, emit, runtime, tick, advance, fireSenderInterval } = setup();
     store.setState({ screen: "room", room: createTestRoom() });

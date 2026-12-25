@@ -44,7 +44,7 @@ export function createRoomView(root: HTMLElement, commands: UiCommands): UiView 
   let copyResetTimer: number | undefined;
   const copyCode = async () => {
     if (!currentCode) return;
-    let copied = false;
+    let copied: boolean;
     try {
       await navigator.clipboard.writeText(currentCode);
       copied = true;

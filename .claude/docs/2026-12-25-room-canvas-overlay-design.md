@@ -2,7 +2,7 @@
 
 > 日期：2026-12-25
 > 分支：`dev`
-> 状态：布局与技术边界已确认，待实施计划
+> 状态：已实施；场景切换由 `syncManagedScene` 统一处理
 > 前置提交：`70e120d`（房间码中文化及点击复制）
 
 ## 1. 目标与范围
@@ -71,7 +71,7 @@
 
 ### 4.1 保留独立 `RoomPreviewScene`
 
-`main.ts` 中房间仍映射到 `room-preview`，正式倒计时、游戏、过关和结算仍映射到 `gameplay`。不改动 `GameplayScene` 的快照验证、预测、插值和共享镜头逻辑。
+`main.ts` 中房间仍映射到 `room-preview`，正式倒计时、游戏、过关和结算仍映射到 `gameplay`。不改动 `GameplayScene` 的快照验证、预测、插值和共享镜头逻辑。实际实现通过 `syncManagedScene` 停止非目标场景，并避免重复启动正在加载或已经活跃的目标场景；这是单实例阶段切换的兼容细节，不新增房间状态或协议。
 
 `RoomPreviewScene` 在 `create()` 中固定读取 `getLevel("forest-01")`，用现有 `StateRenderer` 构建关卡静态美术、动态图形、检查点、出口和角色。删除预览对 `state.snapshot.levelId` 的跟随：即使浏览器保留上一局快照，重新进入房间也始终展示第一关。
 
