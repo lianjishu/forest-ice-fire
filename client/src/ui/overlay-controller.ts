@@ -14,7 +14,7 @@ export interface OverlayController {
 }
 
 export interface OverlayControllerOptions {
-  /** Forwarded to the lobby view; see `LobbyViewOptions`. */
+  /** Notify Phaser to recompute its FIT scale after the shared stage becomes visible. */
   onStageVisibilityChange?(visible: boolean): void;
 }
 
@@ -24,12 +24,10 @@ export function createOverlayController(
   commands: UiCommands,
   options: OverlayControllerOptions = {}
 ): OverlayController {
+  const stage = root.querySelector<HTMLElement>(".stage-wrap")!;
+  let stageHidden: boolean | null = null;
   const views: UiView[] = [
-    createLobbyView(root.querySelector<HTMLElement>("#lobby-view")!, commands, {
-      ...(options.onStageVisibilityChange
-        ? { onStageVisibilityChange: options.onStageVisibilityChange }
-        : {})
-    }),
+    createLobbyView(root.querySelector<HTMLElement>("#lobby-view")!, commands),
     createRoomView(root.querySelector<HTMLElement>("#room-view")!, commands),
     createHudView(root.querySelector<HTMLElement>("#hud-view")!, commands),
     createPauseView(root.querySelector<HTMLElement>("#pause-view")!, commands),
@@ -102,6 +100,12 @@ export function createOverlayController(
 
   function update(): void {
     const state = store.getState();
+    const nextStageHidden = state.screen === "lobby" && !state.fatal;
+    if (stageHidden !== nextStageHidden) {
+      stage.hidden = nextStageHidden;
+      stageHidden = nextStageHidden;
+      options.onStageVisibilityChange?.(!nextStageHidden);
+    }
     status.textContent = {
       connecting: "连接中",
       connected: "已连接",

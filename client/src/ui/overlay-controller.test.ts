@@ -1,0 +1,98 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createAppStore } from "../app/store";
+import { createTestRoom } from "../app/test-fixtures";
+import { createOverlayController } from "./overlay-controller";
+import type { UiCommands } from "./types";
+
+const noop = vi.fn();
+vi.mock("./lobby-motion", () => ({
+  createLobbyMotion: () => ({
+    selectElement: noop,
+    pulseJoin: noop,
+    pulseButton: noop,
+    pause: noop,
+    resume: noop,
+    dispose: noop
+  })
+}));
+const commands: UiCommands = {
+  createRoom: noop,
+  joinRoom: noop,
+  selectCharacter: noop,
+  setReady: noop,
+  leaveRoom: noop,
+  togglePause: noop,
+  restart: noop,
+  confirmRestart: noop,
+  cancelRestart: noop
+};
+
+beforeEach(() => {
+  document.body.innerHTML = `
+    <main class="app-shell">
+      <div id="connection-status"></div>
+      <section id="lobby-view"><form id="lobby-form">
+        <input id="display-name" /><input id="room-code" />
+        <button id="create-room"></button><button id="join-room"></button>
+      </form></section>
+      <div class="loader"></div>
+      <section class="stage-wrap">
+        <section id="room-view"><strong id="room-code-display"></strong>
+          <article id="seat-0"><span data-name></span><span data-element></span><small data-role></small><small data-stats></small></article>
+          <article id="seat-1"><span data-name></span><span data-element></span><small data-role></small><small data-stats></small></article>
+          <button id="ready-button"></button><button id="leave-button"></button>
+          <p id="hero-prompt"></p>
+        </section>
+        <section id="hud-view"><strong id="hud-room-code"></strong><span id="hud-checkpoint"></span>
+          <span id="hud-exit"></span><div id="hud-players"></div><button id="pause-button"></button>
+        </section>
+        <div id="countdown-view"><span class="eyebrow"></span><strong id="countdown-value"></strong><p></p></div>
+        <section id="pause-view"><p id="pause-reason"></p><button id="resume-button"></button></section>
+        <section id="reconnect-view"><p id="reconnect-countdown"></p></section>
+        <section id="result-view"><h2 id="result-title"></h2><p id="result-summary"></p>
+          <ul id="result-player-stats"></ul><button id="restart-button"></button><button id="result-leave"></button>
+        </section>
+      </section>
+      <section id="error-view"><p id="error-message"></p></section>
+    </main>`;
+  localStorage.clear();
+});
+
+describe("overlay stage visibility", () => {
+  it("shows the stage in a room and hides all room UI on countdown", () => {
+    const refresh = vi.fn();
+    const store = createAppStore({ connection: "connected", screen: "lobby" });
+    createOverlayController(document.querySelector("main")!, store, commands, {
+      onStageVisibilityChange: refresh
+    });
+    const stage = document.querySelector<HTMLElement>(".stage-wrap")!;
+    const roomView = document.querySelector<HTMLElement>("#room-view")!;
+    expect(stage.hidden).toBe(true);
+    // Initialization establishes the hidden state; only these two transitions are notifications.
+    refresh.mockClear();
+    store.setState({ screen: "room", room: createTestRoom() });
+    expect(stage.hidden).toBe(false);
+    expect(roomView.hidden).toBe(false);
+    expect(document.querySelector<HTMLElement>("#hud-view")!.hidden).toBe(true);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenLastCalledWith(true);
+    store.setState({ screen: "countdown" });
+    expect(stage.hidden).toBe(false);
+    expect(roomView.hidden).toBe(true);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    store.setState({ screen: "game" });
+    expect(stage.hidden).toBe(false);
+    expect(roomView.hidden).toBe(true);
+    store.setState({ screen: "result" });
+    expect(stage.hidden).toBe(false);
+    expect(roomView.hidden).toBe(true);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    store.setState({ screen: "lobby", room: null });
+    expect(stage.hidden).toBe(true);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveBeenLastCalledWith(false);
+    store.setState({ screen: "lobby" });
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+});

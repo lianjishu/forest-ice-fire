@@ -86,11 +86,10 @@ export function createRoomView(root: HTMLElement, commands: UiCommands): UiView 
   return {
     update(state: AppState) {
       const room = state.room;
-      const visible = Boolean(room) && state.screen !== "result" && !state.fatal;
+      const visible = Boolean(room) && state.screen === "room" && !state.fatal;
       root.hidden = !visible;
       // The live card previews only matter while choosing in the room. They keep animating
-      // six canvases at 60 fps, so pause them once the match starts (the room strip stays
-      // visible during play for context).
+      // six canvases at 60 fps, so pause them once the match starts.
       if (Boolean(room) && state.screen === "room" && !state.fatal) previews.start();
       else previews.stop();
       if (!room) return;
