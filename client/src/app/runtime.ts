@@ -267,7 +267,13 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
 
   function startSender(): void {
     const state = deps.store.getState();
-    if (state.connection !== "connected" || state.snapshot?.phase !== "playing") return;
+    if (
+      state.connection !== "connected" ||
+      state.screen !== "game" ||
+      state.snapshot?.phase !== "playing"
+    ) {
+      return;
+    }
     deps.sender.start(() => deps.sender.current);
   }
 
@@ -353,6 +359,7 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
     deps.game.registry.set("renderFrame", frame);
   }
 
+  let previousScreen = deps.store.getState().screen;
   const unsubscribe = deps.store.subscribe(() => {
     const state = deps.store.getState();
     const roomId = state.room?.roomId ?? "";
@@ -361,7 +368,13 @@ export function createRuntime(deps: RuntimeDependencies): Runtime {
       configuredRoomId = roomId;
       deps.sender.configure(roomId, localId);
     }
-    if (state.screen !== "game") deps.sender.clear();
+    if (state.screen !== "game") {
+      deps.sender.clear();
+      deps.sampler.clear();
+    } else if (previousScreen !== "game") {
+      startSender();
+    }
+    previousScreen = state.screen;
   });
   timer = schedule(() => {
     predictionTick();

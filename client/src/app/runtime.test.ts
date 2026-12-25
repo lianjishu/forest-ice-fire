@@ -12,6 +12,7 @@ import { createRuntime } from "./runtime";
 import { createInputSender } from "../input/sender";
 import { PredictionController } from "../net/prediction";
 import type { RenderFrame } from "../view/render-state";
+import { createTestRoom } from "./test-fixtures";
 
 function fullState(overrides: Partial<GameFullState> = {}): GameFullState {
   const level = getLevel("forest-01");
@@ -137,6 +138,30 @@ describe("runtime", () => {
     const count = emit.mock.calls.length;
     tick();
     expect(emit.mock.calls.length).toBe(count);
+    runtime.dispose();
+  });
+
+  it("does not send movement from a waiting room with a stale playing snapshot", () => {
+    const { store, emit, runtime, tick, advance } = setup();
+    store.setState({ screen: "room", room: createTestRoom() });
+    runtime.applyServerEvent("game:snapshot", fullState({ serverTick: 121, phase: "playing" }));
+    advance(100);
+    tick();
+    const inputs = emit.mock.calls.filter(([event]) => event === "player:input");
+    expect(inputs).toEqual([]);
+    runtime.dispose();
+  });
+
+  it("resumes input only after returning to the game screen", () => {
+    const { store, emit, runtime, tick, advance } = setup();
+    store.setState({ screen: "room" });
+    runtime.applyServerEvent("game:snapshot", fullState({ serverTick: 121, phase: "playing" }));
+    advance(100);
+    tick();
+    store.setState({ screen: "game" });
+    advance(100);
+    tick();
+    expect(emit.mock.calls.some(([event]) => event === "player:input")).toBe(true);
     runtime.dispose();
   });
 
