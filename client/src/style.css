@@ -458,6 +458,45 @@ a:focus-visible {
   font-size: 24px;
   letter-spacing: 0.18em;
 }
+.room-code {
+  position: relative;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+.room-code:hover,
+.room-code:focus-visible {
+  color: var(--page-gold);
+  outline: none;
+}
+.room-code::after {
+  content: "复制";
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  translate: 10px -50%;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(14, 36, 25, 0.72);
+  color: var(--mint);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+.room-code:hover::after,
+.room-code:focus-visible::after {
+  opacity: 1;
+}
+.room-code[data-copied="true"] {
+  color: #14532d;
+}
+.room-code[data-copied="true"]::after {
+  content: "已复制";
+  opacity: 1;
+}
 .room-controls {
   display: flex;
   align-items: center;

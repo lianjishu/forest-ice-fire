@@ -38,6 +38,51 @@ export function createRoomView(root: HTMLElement, commands: UiCommands): UiView 
   ready.addEventListener("click", onReady);
   leave.addEventListener("click", onLeave);
 
+  // Click the room code to copy it, with a short "已复制" confirmation. Falls back to a
+  // hidden textarea selection on browsers that block the async clipboard API (e.g. plain http).
+  let currentCode = "";
+  let copyResetTimer: number | undefined;
+  const copyCode = async () => {
+    if (!currentCode) return;
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(currentCode);
+      copied = true;
+    } catch {
+      try {
+        const helper = document.createElement("textarea");
+        helper.value = currentCode;
+        helper.setAttribute("readonly", "");
+        helper.style.position = "fixed";
+        helper.style.opacity = "0";
+        document.body.appendChild(helper);
+        helper.select();
+        copied = document.execCommand("copy");
+        document.body.removeChild(helper);
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied) return;
+    code.dataset.copied = "true";
+    if (copyResetTimer) window.clearTimeout(copyResetTimer);
+    copyResetTimer = window.setTimeout(() => {
+      delete code.dataset.copied;
+      copyResetTimer = undefined;
+    }, 1400);
+  };
+  const onCodeClick = () => {
+    void copyCode();
+  };
+  const onCodeKey = (event: KeyboardEvent) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      void copyCode();
+    }
+  };
+  code.addEventListener("click", onCodeClick);
+  code.addEventListener("keydown", onCodeKey);
+
   return {
     update(state: AppState) {
       const room = state.room;
@@ -50,6 +95,7 @@ export function createRoomView(root: HTMLElement, commands: UiCommands): UiView 
       else previews.stop();
       if (!room) return;
 
+      currentCode = room.roomCode;
       code.textContent = room.roomCode;
       room.players.forEach((player, index) => {
         const seat = seats[index];
@@ -103,6 +149,9 @@ export function createRoomView(root: HTMLElement, commands: UiCommands): UiView 
       }
       ready.removeEventListener("click", onReady);
       leave.removeEventListener("click", onLeave);
+      code.removeEventListener("click", onCodeClick);
+      code.removeEventListener("keydown", onCodeKey);
+      if (copyResetTimer) window.clearTimeout(copyResetTimer);
     }
   };
 }
