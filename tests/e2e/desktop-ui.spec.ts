@@ -85,6 +85,80 @@ test("desktop HUD, pause focus, and both viewports remain usable", async ({ twoP
   expect(guestErrors).toEqual({ pageErrors: [], failedRequests: [] });
 });
 
+test("room controls overlay the 16:9 canvas and cards scroll in short viewports", async ({
+  twoPlayers
+}) => {
+  const { host, guest } = twoPlayers;
+  await host.setViewportSize({ width: 1280, height: 720 });
+  await guest.setViewportSize({ width: 1280, height: 720 });
+  const code = await createRoom(host, "Host");
+  await joinRoom(guest, code, "Guest");
+
+  // At 1280x720 the six cards should fit without an outer page scrollbar and the room
+  // panel must sit inside the 16:9 stage, never below it.
+  const stage = await host.locator(".stage-wrap").boundingBox();
+  const panel = await host.locator("#character-panel").boundingBox();
+  expect(stage).not.toBeNull();
+  expect(panel).not.toBeNull();
+  expect(stage!.width / stage!.height).toBeCloseTo(16 / 9, 1);
+  expect(panel!.y).toBeGreaterThanOrEqual(stage!.y);
+  expect(panel!.y + panel!.height).toBeLessThanOrEqual(stage!.y + stage!.height + 1);
+  expect(await host.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1)).toBe(
+    true
+  );
+  await expect(host.locator("#hud-view")).toBeHidden();
+
+  // The card grid is the designated scroll container, even when no scrollbar is needed.
+  const gridAt720 = await host.locator(".character-grid").evaluate((grid) => ({
+    clientHeight: grid.clientHeight,
+    scrollHeight: grid.scrollHeight,
+    overflowY: getComputedStyle(grid).overflowY
+  }));
+  expect(gridAt720.overflowY).toBe("auto");
+  expect(gridAt720.scrollHeight).toBeGreaterThanOrEqual(gridAt720.clientHeight);
+
+  // Shrink to the minimum desktop viewport: the grid must now scroll internally, the page
+  // must not, and the last own-element card must remain clickable via scrollIntoView.
+  for (const player of [host, guest]) {
+    await player.setViewportSize({ width: 960, height: 600 });
+  }
+  await expect(host.locator("#room-view")).toBeVisible();
+  const gridAt600 = await host.locator(".character-grid").evaluate((grid) => ({
+    clientHeight: grid.clientHeight,
+    scrollHeight: grid.scrollHeight,
+    overflowY: getComputedStyle(grid).overflowY
+  }));
+  expect(gridAt600.overflowY).toBe("auto");
+  expect(gridAt600.scrollHeight).toBeGreaterThan(gridAt600.clientHeight);
+  expect(await host.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1)).toBe(
+    true
+  );
+
+  // Stage stays 16:9 even at the minimum desktop width; panel still lives inside the stage.
+  const shortStage = await host.locator(".stage-wrap").boundingBox();
+  expect(shortStage).not.toBeNull();
+  expect(shortStage!.width / shortStage!.height).toBeCloseTo(16 / 9, 1);
+  await expectInsideStage(host, "#character-panel");
+
+  // Click the host's last own (fire) card after scrolling it into view, and verify the
+  // selection state actually flips — not just that the CSS overflow property is set.
+  const lastFireCard = host.locator('.character-card[data-character="fire-3d"]');
+  await lastFireCard.scrollIntoViewIfNeeded();
+  await lastFireCard.click();
+  await expect(lastFireCard).toHaveAttribute("aria-pressed", "true");
+
+  // Same interaction on the guest side, whose own element is ice.
+  const lastIceCard = guest.locator('.character-card[data-character="ice-3d"]');
+  await lastIceCard.scrollIntoViewIfNeeded();
+  await lastIceCard.click();
+  await expect(lastIceCard).toHaveAttribute("aria-pressed", "true");
+
+  // Restore 1280x720 before finishing so subsequent assertions in this test (if extended)
+  // start from the documented main viewport.
+  await host.setViewportSize({ width: 1280, height: 720 });
+  await guest.setViewportSize({ width: 1280, height: 720 });
+});
+
 test("completed result renders ordered player rows and traps desktop dialog focus", async ({
   page
 }) => {
