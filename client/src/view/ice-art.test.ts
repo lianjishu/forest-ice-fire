@@ -22,28 +22,40 @@ interface RecordedImage {
   height: number;
 }
 
+interface RecordedGradient {
+  top: number;
+  bottom: number;
+}
+
 /** A scene stub that records every texture key and sprite placement requested by the art builder. */
 function recordingScene() {
   const textures: string[] = [];
   const images: RecordedImage[] = [];
+  const gradients: RecordedGradient[] = [];
   const graphics = () =>
-    chainable({} as Record<string, unknown>, [
-      "setDepth",
-      "setScrollFactor",
-      "fillGradientStyle",
-      "fillRect",
-      "fillStyle",
-      "beginPath",
-      "moveTo",
-      "lineTo",
-      "closePath",
-      "fillPath",
-      "lineStyle",
-      "strokePath",
-      "fillCircle",
-      "fillTriangle",
-      "fillEllipse"
-    ]);
+    chainable(
+      {
+        fillGradientStyle: vi.fn((topLeft: number, _topRight: number, bottomLeft: number) => {
+          gradients.push({ top: topLeft, bottom: bottomLeft });
+        })
+      } as Record<string, unknown>,
+      [
+        "setDepth",
+        "setScrollFactor",
+        "fillRect",
+        "fillStyle",
+        "beginPath",
+        "moveTo",
+        "lineTo",
+        "closePath",
+        "fillPath",
+        "lineStyle",
+        "strokePath",
+        "fillCircle",
+        "fillTriangle",
+        "fillEllipse"
+      ]
+    );
   const image = (x: number, y: number, key: string) => {
     textures.push(key);
     const recorded: RecordedImage = { key, x, y, width: 0, height: 0 };
@@ -59,7 +71,7 @@ function recordingScene() {
   const scene = {
     add: { graphics: vi.fn(graphics), image: vi.fn(image) }
   } as unknown as Phaser.Scene;
-  return { scene, textures, images };
+  return { scene, textures, images, gradients };
 }
 
 describe("ice level art", () => {
@@ -110,6 +122,20 @@ describe("ice level art", () => {
           waterKeys.has(image.key) && image.x >= hazard.x && image.x <= hazard.x + hazard.width
       );
       expect(inHazard.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("never paints a near-black cavity behind the hazard pools", () => {
+    const { scene, gradients } = recordingScene();
+    buildIceArt(scene, ICE);
+    expect(gradients.length).toBeGreaterThan(0);
+    for (const gradient of gradients) {
+      for (const color of [gradient.top, gradient.bottom]) {
+        const maxChannel = Math.max((color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff);
+        // Near-black fills read as an empty hole; every gradient endpoint must stay a recognisable
+        // hue (the old cavity floor was 0x061018, max channel 0x18).
+        expect(maxChannel).toBeGreaterThanOrEqual(0x30);
+      }
     }
   });
 

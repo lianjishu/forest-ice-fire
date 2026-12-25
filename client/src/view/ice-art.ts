@@ -374,16 +374,30 @@ function tilePlatform(scene: Phaser.Scene, platform: Platform): Phaser.GameObjec
   return objects;
 }
 
-/** How far the pool surface sits below the ground rim, in world pixels. */
-const ICE_PIT_SURFACE_INSET = 4;
+/**
+ * How far the pool surface sits below the ground rim, in world pixels. Kept small: the wavy surface
+ * tiles have a transparent crest, so a large inset showed the cavity as a dark gap above the pool.
+ */
+const ICE_PIT_SURFACE_INSET = 2;
 /** Width of the cut ice faces on both sides of a pit. */
 const ICE_PIT_WALL = 5;
 /** Height of the snow cap on top of those cut faces. */
 const ICE_PIT_SNOW_CAP = 12;
-// Cut face of packed blue ice, capped with snow, over a cavity that fades from a teal shadow at the
-// rim to near-black at the floor.
+// Cut face of packed blue ice, capped with snow, over a cavity that fades from deep ice blue at the
+// rim to midnight blue at the floor - never near-black, which read as an empty hole.
 const ICE_PIT_SOIL = 0x4f7f95;
 const ICE_PIT_CAP = 0xe6f8ff;
+const ICE_PIT_CAVITY_TOP = 0x1d4a5e;
+const ICE_PIT_CAVITY_BOTTOM = 0x0e2a3c;
+const ICE_PIT_WALL_SHADOW = 0x0b2a3a;
+const ICE_LAVA_GLOW = 0xff8a3c;
+// Opaque liquid bodies painted behind the pool tiles. Both `iceWater`/`iceWaterMid` and
+// `lavaTop_high` keep their top ~half (water) / ~14% (lava) transparent for the wave crest, so the
+// tiles alone let the dark cavity show through as a band; this layer is what the crests reveal.
+const ICE_WATER_TOP = 0x8fdcec;
+const ICE_WATER_BOTTOM = 0x2f7f9e;
+const ICE_LAVA_TOP = 0xe36f3d;
+const ICE_LAVA_BOTTOM = 0x9c4419;
 
 /**
  * Render a hazard as a pit dug into the ground strip, mirroring `redux-art.buildPitHazard` but in icy
@@ -427,29 +441,42 @@ function buildPitHazard(
   const height = bottom - top;
   const surfaceY = top + ICE_PIT_SURFACE_INSET;
 
-  // Dark cavity behind the pool, fading from a teal shadow at the rim to near-black below.
+  // Cavity behind the pool, fading from deep ice blue at the rim to midnight blue below, so the pit
+  // reads as water/rock in shadow rather than a black hole.
   const pit = scene.add.graphics().setDepth(ART_DEPTH.platform + 0.1);
-  pit.fillGradientStyle(0x123540, 0x123540, 0x061018, 0x061018, 1);
+  pit.fillGradientStyle(
+    ICE_PIT_CAVITY_TOP,
+    ICE_PIT_CAVITY_TOP,
+    ICE_PIT_CAVITY_BOTTOM,
+    ICE_PIT_CAVITY_BOTTOM,
+    1
+  );
   pit.fillRect(x, top, width, height);
-  // Cut ice faces on both sides, each with a snow cap and a dark inner shadow.
+  // Cut ice faces on both sides, each with a snow cap and a soft blue inner shading.
   pit.fillStyle(ICE_PIT_SOIL, 1);
   pit.fillRect(x, top, ICE_PIT_WALL, height);
   pit.fillRect(x + width - ICE_PIT_WALL, top, ICE_PIT_WALL, height);
   pit.fillStyle(ICE_PIT_CAP, 1);
   pit.fillRect(x, top, ICE_PIT_WALL, ICE_PIT_SNOW_CAP);
   pit.fillRect(x + width - ICE_PIT_WALL, top, ICE_PIT_WALL, ICE_PIT_SNOW_CAP);
-  pit.fillStyle(0x061418, 0.85);
+  pit.fillStyle(ICE_PIT_WALL_SHADOW, 0.35);
   pit.fillRect(x + ICE_PIT_WALL, top, 2, height);
   pit.fillRect(x + width - ICE_PIT_WALL - 2, top, 2, height);
   objects.push(pit);
 
   if (hazard.kind === "lava") {
-    // Wavy-top lava tiles fill the pit from just below the rim to the ground floor, using the fire
-    // pack's lava surface whose transparent top edge lets the cavity show above the waves.
+    const lavaHeight = bottom - surfaceY;
+    // Opaque lava body behind the tiles. `lavaTop_high` keeps its top ~14% transparent for the wave
+    // crest, so without this the cavity shows through as a dark band above the lava.
+    const body = scene.add.graphics().setDepth(ART_DEPTH.platform + 0.2);
+    body.fillGradientStyle(ICE_LAVA_TOP, ICE_LAVA_TOP, ICE_LAVA_BOTTOM, ICE_LAVA_BOTTOM, 1);
+    body.fillRect(x + ICE_PIT_WALL, surfaceY, width - ICE_PIT_WALL * 2, lavaHeight);
+    objects.push(body);
+    // Wavy-top lava tiles fill the pit from just below the rim to the ground floor; their transparent
+    // crest now reveals the lava body instead of the cavity.
     const cell = 48;
     const count = Math.max(1, Math.round(width / cell));
     const cellWidth = width / count;
-    const lavaHeight = bottom - surfaceY;
     for (let index = 0; index < count; index += 1) {
       objects.push(
         scene.add
@@ -462,6 +489,16 @@ function buildPitHazard(
           .setDepth(ART_DEPTH.platform + 0.3)
       );
     }
+    // Warm glow washing the cut ice faces beside the lava, so the walls read as melt-scoured rock
+    // rather than a cold void.
+    const glow = scene.add.graphics().setDepth(ART_DEPTH.platform + 0.35);
+    glow.fillStyle(ICE_LAVA_GLOW, 0.3);
+    glow.fillRect(x + ICE_PIT_WALL, surfaceY, 3, lavaHeight);
+    glow.fillRect(x + width - ICE_PIT_WALL - 3, surfaceY, 3, lavaHeight);
+    glow.fillStyle(ICE_LAVA_GLOW, 0.14);
+    glow.fillRect(x + ICE_PIT_WALL + 3, surfaceY, 4, lavaHeight);
+    glow.fillRect(x + width - ICE_PIT_WALL - 7, surfaceY, 4, lavaHeight);
+    objects.push(glow);
     return objects;
   }
 
@@ -470,6 +507,12 @@ function buildPitHazard(
   const innerX = x + ICE_PIT_WALL + 2;
   const innerWidth = width - (ICE_PIT_WALL + 2) * 2;
   const bodyHeight = bottom - surfaceY;
+  // Opaque water body behind the tiles. Both water tiles keep their top ~50% transparent for the
+  // wave crest, so without this the cavity shows through as a dark band inside the pool.
+  const body = scene.add.graphics().setDepth(ART_DEPTH.platform + 0.15);
+  body.fillGradientStyle(ICE_WATER_TOP, ICE_WATER_TOP, ICE_WATER_BOTTOM, ICE_WATER_BOTTOM, 1);
+  body.fillRect(innerX, surfaceY, innerWidth, bodyHeight);
+  objects.push(body);
   const cell = 48;
   const count = Math.max(1, Math.round(innerWidth / cell));
   const cellWidth = innerWidth / count;
@@ -500,9 +543,9 @@ function buildPitHazard(
     );
   }
   const water = scene.add.graphics().setDepth(ART_DEPTH.platform + 0.4);
-  water.fillStyle(0xe8fbff, 0.55);
+  water.fillStyle(0xe8fbff, 0.7);
   water.fillRect(innerX, surfaceY, innerWidth, 2);
-  water.fillStyle(0x000000, 0.16);
+  water.fillStyle(0x0a2231, 0.45);
   water.fillRect(innerX, bottom - 12, innerWidth, 12);
   objects.push(water);
   return objects;
