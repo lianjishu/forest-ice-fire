@@ -14,7 +14,14 @@ export function syncManagedScene(sceneManager: Phaser.Scenes.SceneManager, key: 
 
   for (const scene of sceneManager.getScenes(false)) {
     if (scene.scene.key === key) continue;
-    if (sceneManager.isActive(scene) || sceneManager.isPaused(scene)) {
+    const status = scene.sys?.settings?.status;
+    // A non-target scene that is still START/LOADING/CREATING is not yet "active" (Phaser's
+    // isActive() only covers RUNNING), but stopping it now detaches its loader completion listener
+    // so create() never runs and it can't later wake up alongside gameplay. The target's pending
+    // load is still protected by targetPending above.
+    const pending =
+      status !== undefined && status >= Phaser.Scenes.START && status <= Phaser.Scenes.CREATING;
+    if (pending || sceneManager.isActive(scene) || sceneManager.isPaused(scene)) {
       sceneManager.stop(scene);
     }
   }

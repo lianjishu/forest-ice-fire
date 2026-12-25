@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { createActionSampler } from "./sampler";
 
@@ -43,5 +44,33 @@ describe("action sampler", () => {
     target.fire("keydown", key("KeyD"));
     target.fire("blur", {});
     expect(sampler.sample()).toEqual({ axis: 0, jumpHeld: false, jumpPressed: false });
+  });
+
+  it("keeps native Space activation on a focused button but takes over Space elsewhere", () => {
+    const sampler = createActionSampler(window);
+    const button = document.createElement("button");
+    document.body.appendChild(button);
+    button.focus();
+
+    const buttonSpace = new KeyboardEvent("keydown", {
+      code: "Space",
+      bubbles: true,
+      cancelable: true
+    });
+    button.dispatchEvent(buttonSpace);
+    expect(buttonSpace.defaultPrevented).toBe(false);
+    expect(sampler.sample()).toMatchObject({ jumpPressed: false, jumpHeld: false });
+
+    const bodySpace = new KeyboardEvent("keydown", {
+      code: "Space",
+      bubbles: true,
+      cancelable: true
+    });
+    document.body.dispatchEvent(bodySpace);
+    expect(bodySpace.defaultPrevented).toBe(true);
+    expect(sampler.sample()).toMatchObject({ jumpPressed: true, jumpHeld: true });
+
+    sampler.dispose();
+    button.remove();
   });
 });

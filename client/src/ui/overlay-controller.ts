@@ -78,6 +78,29 @@ export function createOverlayController(
     }
   }
 
+  function isVisible(element: HTMLElement): boolean {
+    return element.isConnected && element.getClientRects().length > 0;
+  }
+
+  /** Fall back to a visible stage/canvas/HUD control when the remembered element is now hidden. */
+  function focusVisibleFallback(): void {
+    const candidates: (HTMLElement | null)[] = [
+      pauseButton,
+      root.querySelector<HTMLElement>("#hud-view"),
+      root.querySelector<HTMLElement>("#room-view"),
+      stage,
+      root.querySelector<HTMLElement>("canvas")
+    ];
+    for (const candidate of candidates) {
+      if (!candidate || !candidate.isConnected) continue;
+      const target = focusableElements(candidate)[0] ?? candidate;
+      if (isVisible(target)) {
+        target.focus();
+        return;
+      }
+    }
+  }
+
   function updateFocus(): void {
     const next = [pause, result, reconnect, countdown].find((overlay) => !overlay.hidden) ?? null;
     if (next === visibleOverlay) return;
@@ -89,8 +112,11 @@ export function createOverlayController(
     if (next) {
       const target = focusableElements(next)[0] ?? next;
       target.focus();
-    } else if (returnFocus?.isConnected && !returnFocus.hasAttribute("hidden")) {
-      returnFocus.focus();
+    } else if (returnFocus) {
+      // Focus only a genuinely visible element; a checked "hidden" attribute misses a visible
+      // control hiding under a hidden ancestor (e.g. a HUD/room button after screen changes).
+      if (isVisible(returnFocus)) returnFocus.focus();
+      else focusVisibleFallback();
       returnFocus = null;
     }
   }

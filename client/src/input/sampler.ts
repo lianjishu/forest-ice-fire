@@ -12,15 +12,22 @@ export interface ActionSampler {
   dispose(): void;
 }
 
+/** Elements that activate themselves natively when Space is pressed. */
+function isNativeActivationTarget(target: EventTarget | null): boolean {
+  if (typeof HTMLButtonElement !== "undefined" && target instanceof HTMLButtonElement) return true;
+  if (typeof HTMLAnchorElement !== "undefined" && target instanceof HTMLAnchorElement) return true;
+  return false;
+}
+
 export function createActionSampler(target: Window = window): ActionSampler {
   const held = new Set<string>();
   let jumpPressed = false;
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (isEditableTarget(event.target) || !isGameplayKey(event.code)) return;
-    if (typeof HTMLButtonElement !== "undefined" && event.target instanceof HTMLButtonElement) {
-      event.preventDefault();
-    }
+    // Leave Space alone when it is the browser's native activation for a focused button/link, so
+    // room and HUD controls still respond to the keyboard while the gameplay sampler is attached.
+    if (event.code === "Space" && isNativeActivationTarget(event.target)) return;
     if (KEY_ACTIONS[event.code as keyof typeof KEY_ACTIONS] === "jump" && !held.has(event.code)) {
       jumpPressed = true;
     }

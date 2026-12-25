@@ -109,6 +109,72 @@ describe("overlay stage visibility", () => {
     expect(document.querySelector<HTMLButtonElement>("#join-room")!.disabled).toBe(false);
   });
 
+  it("does not restore focus to a control hidden by a hidden ancestor", () => {
+    const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this.hidden) return [] as unknown as DOMRectList;
+      let parent = this.parentElement;
+      while (parent) {
+        if (parent.hidden) return [] as unknown as DOMRectList;
+        parent = parent.parentElement;
+      }
+      return [new DOMRect()] as unknown as DOMRectList;
+    });
+    const store = createAppStore({ connection: "connected", screen: "lobby" });
+    createOverlayController(document.querySelector("main")!, store, commands);
+    const pauseButton = document.querySelector<HTMLButtonElement>("#pause-button")!;
+    const snapshot = {
+      protocolVersion: 1,
+      roomId: "room",
+      runId: "run",
+      levelAttemptId: "attempt",
+      levelId: "forest-01",
+      levelHash: "0123456789abcdef",
+      serverTick: 1,
+      phase: "playing",
+      countdownTicks: 0,
+      players: [
+        {
+          playerId: "p1",
+          x: 0,
+          y: 0,
+          vx: 0,
+          vy: 0,
+          facing: 1,
+          grounded: true,
+          alive: true,
+          deaths: 0,
+          invulnerableTicks: 0,
+          ackInputSeq: 0,
+          connectionEpoch: 1
+        }
+      ],
+      collectedGemIds: [],
+      activatedCheckpointIds: [],
+      exitHoldTicks: [0, 0],
+      lastEventSeq: 0,
+      pausedByPlayerId: null
+    };
+
+    store.setState({ screen: "game", room: createTestRoom(), snapshot: snapshot as never });
+    pauseButton.focus();
+    expect(document.activeElement).toBe(pauseButton);
+
+    // Opening the result overlay remembers the focused HUD pause button; returning to a room hides
+    // the whole HUD, so that remembered control must not be refocused.
+    store.setState({
+      screen: "result",
+      result: { elapsedTicks: 60, collectedGems: [0], totalDeaths: [0] } as never
+    });
+    store.setState({ screen: "room", room: createTestRoom() });
+
+    const active = document.activeElement as HTMLElement;
+    expect(active).not.toBe(pauseButton);
+    expect(active.getClientRects().length).toBeGreaterThan(0);
+    rects.mockRestore();
+  });
+
   it("re-enables room creation after a failed join", () => {
     const store = createAppStore({ connection: "connected", screen: "lobby" });
     createOverlayController(document.querySelector("main")!, store, commands);

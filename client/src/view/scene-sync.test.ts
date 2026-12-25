@@ -25,9 +25,12 @@ function makeHarness(initial: Record<string, number>): SceneHarness {
     scene: { key }
   }));
   const start = vi.fn();
-  const stop = vi.fn((scene: { key: string; status: number }) => {
-    scene.status = Phaser.Scenes.SHUTDOWN;
-  });
+  const stop = vi.fn(
+    (scene: { key: string; status: number; sys?: { settings: { status: number } } }) => {
+      scene.status = Phaser.Scenes.SHUTDOWN;
+      if (scene.sys) scene.sys.settings.status = Phaser.Scenes.SHUTDOWN;
+    }
+  );
   const resume = vi.fn((key: string) => {
     const scene = scenes.find((candidate) => candidate.key === key);
     if (scene) scene.status = Phaser.Scenes.RUNNING;
@@ -75,6 +78,20 @@ describe("syncManagedScene", () => {
       expect(harness.start).not.toHaveBeenCalled();
       expect(harness.resume).not.toHaveBeenCalled();
       expect(harness.wake).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([Phaser.Scenes.START, Phaser.Scenes.LOADING, Phaser.Scenes.CREATING])(
+    "stops a non-target scene still pending at status %i so it never creates or runs",
+    (status) => {
+      const harness = makeHarness({ gameplay: Phaser.Scenes.SHUTDOWN, "room-preview": status });
+      syncManagedScene(harness.manager, "gameplay");
+      expect(harness.stop).toHaveBeenCalledTimes(1);
+      expect(harness.stop).toHaveBeenCalledWith(expect.objectContaining({ key: "room-preview" }));
+      expect(harness.manager.getScene("room-preview")!.sys.settings.status).toBe(
+        Phaser.Scenes.SHUTDOWN
+      );
+      expect(harness.start).toHaveBeenCalledWith("gameplay");
     }
   );
 
