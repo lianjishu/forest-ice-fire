@@ -46,31 +46,49 @@ describe("action sampler", () => {
     expect(sampler.sample()).toEqual({ axis: 0, jumpHeld: false, jumpPressed: false });
   });
 
-  it("keeps native Space activation on a focused button but takes over Space elsewhere", () => {
+  it("keeps native Space activation on room/lobby buttons", () => {
     const sampler = createActionSampler(window);
+    const region = document.createElement("section");
+    region.id = "room-view";
     const button = document.createElement("button");
-    document.body.appendChild(button);
+    region.appendChild(button);
+    document.body.appendChild(region);
     button.focus();
 
-    const buttonSpace = new KeyboardEvent("keydown", {
-      code: "Space",
-      bubbles: true,
-      cancelable: true
-    });
-    button.dispatchEvent(buttonSpace);
-    expect(buttonSpace.defaultPrevented).toBe(false);
+    const space = new KeyboardEvent("keydown", { code: "Space", bubbles: true, cancelable: true });
+    button.dispatchEvent(space);
+    expect(space.defaultPrevented).toBe(false);
     expect(sampler.sample()).toMatchObject({ jumpPressed: false, jumpHeld: false });
 
-    const bodySpace = new KeyboardEvent("keydown", {
-      code: "Space",
-      bubbles: true,
-      cancelable: true
-    });
-    document.body.dispatchEvent(bodySpace);
-    expect(bodySpace.defaultPrevented).toBe(true);
+    sampler.dispose();
+    region.remove();
+  });
+
+  it("takes over Space on a focused HUD pause button so it jumps instead of toggling pause", () => {
+    const sampler = createActionSampler(window);
+    const hud = document.createElement("section");
+    hud.id = "hud-view";
+    const pauseButton = document.createElement("button");
+    pauseButton.id = "pause-button";
+    hud.appendChild(pauseButton);
+    document.body.appendChild(hud);
+    pauseButton.focus();
+
+    const space = new KeyboardEvent("keydown", { code: "Space", bubbles: true, cancelable: true });
+    pauseButton.dispatchEvent(space);
+    expect(space.defaultPrevented).toBe(true);
     expect(sampler.sample()).toMatchObject({ jumpPressed: true, jumpHeld: true });
 
     sampler.dispose();
-    button.remove();
+    hud.remove();
+  });
+
+  it("still prevents the page default for Space outside UI controls", () => {
+    const sampler = createActionSampler(window);
+    const space = new KeyboardEvent("keydown", { code: "Space", bubbles: true, cancelable: true });
+    document.body.dispatchEvent(space);
+    expect(space.defaultPrevented).toBe(true);
+    expect(sampler.sample()).toMatchObject({ jumpPressed: true, jumpHeld: true });
+    sampler.dispose();
   });
 });

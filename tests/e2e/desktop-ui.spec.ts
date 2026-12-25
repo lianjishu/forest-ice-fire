@@ -19,10 +19,28 @@ async function expectInsideStage(page: TwoPlayers["host"], selector: string): Pr
   expect(element!.y + element!.height).toBeLessThanOrEqual(stage!.y + stage!.height + 1);
 }
 
+function capturePlayerInputs(page: TwoPlayers["host"]): string[] {
+  const frames: string[] = [];
+  page.on("websocket", (socket) => {
+    socket.on("framesent", (frame) => {
+      if (frame.payload.includes('"player:input"')) frames.push(frame.payload);
+    });
+  });
+  return frames;
+}
+
 test("desktop HUD, pause focus, and both viewports remain usable", async ({ twoPlayers }) => {
   const { host, guest } = twoPlayers;
   const hostErrors = collectErrors(host);
   const guestErrors = collectErrors(guest);
+  const hostInputs = capturePlayerInputs(host);
+  // The fixture opens both lobby pages before the test, so their first sockets predate the
+  // framesent listener; recreate them now so every gameplay input frame is observed.
+  await Promise.all([host.reload(), guest.reload()]);
+  await Promise.all([
+    expect(host.locator("#connection-status")).toHaveAttribute("data-connection", "connected"),
+    expect(guest.locator("#connection-status")).toHaveAttribute("data-connection", "connected")
+  ]);
   const code = await createRoom(host, "Host");
   await joinRoom(guest, code, "Guest");
   await readyAndStart(host, guest);
@@ -81,6 +99,21 @@ test("desktop HUD, pause focus, and both viewports remain usable", async ({ twoP
     )
     .toBeGreaterThan(tickBefore);
   await expect(host.locator("#pause-button")).toBeFocused();
+
+  // With the HUD pause button focused, Space must jump instead of activating that button.
+  const inputBaseline = hostInputs.length;
+  await host.keyboard.down("Space");
+  try {
+    await expect
+      .poll(() => hostInputs.some((frame) => frame.includes('"jumpHeld":true')))
+      .toBe(true);
+  } finally {
+    await host.keyboard.up("Space");
+  }
+  await expect(host.locator("#pause-view")).toBeHidden();
+  await expect(host.locator("#hud-view")).toBeVisible();
+  expect(hostInputs.length).toBeGreaterThan(inputBaseline);
+
   expect(hostErrors).toEqual({ pageErrors: [], failedRequests: [] });
   expect(guestErrors).toEqual({ pageErrors: [], failedRequests: [] });
 });
