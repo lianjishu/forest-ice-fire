@@ -153,6 +153,65 @@ test("room controls overlay the 16:9 canvas and cards scroll in short viewports"
   await lastIceCard.click();
   await expect(lastIceCard).toHaveAttribute("aria-pressed", "true");
 
+  // Keyboard-focus regression: with the grid scrolled and the last own card focused, the
+  // 5px focus ring (outline 2px + offset 3px) must sit fully inside the grid's visible clip
+  // region — the 5px padding/-5px margin on .character-grid reserves exactly that ring.
+  // Strategy: programmatically focus the card (focus() scrolls it into view), then read the
+  // computed outline metrics and compare geometry against the grid's padding box.
+  await lastFireCard.focus();
+  await expect(lastFireCard).toBeFocused();
+  const focusGeometry = await lastFireCard.evaluate((card) => {
+    const cardRect = card.getBoundingClientRect();
+    const grid = card.closest(".character-grid")!;
+    const gridRect = grid.getBoundingClientRect();
+    const cardStyle = getComputedStyle(card);
+    const outlineWidth = parseFloat(cardStyle.outlineWidth);
+    const outlineOffset = parseFloat(cardStyle.outlineOffset);
+    return {
+      cardRect: {
+        left: cardRect.left,
+        top: cardRect.top,
+        right: cardRect.right,
+        bottom: cardRect.bottom
+      },
+      gridRect: {
+        left: gridRect.left,
+        top: gridRect.top,
+        right: gridRect.right,
+        bottom: gridRect.bottom
+      },
+      gridClientLeft: grid.clientLeft,
+      gridClientTop: grid.clientTop,
+      outlineWidth,
+      outlineOffset,
+      gridScrollTop: grid.scrollTop,
+      gridScrollLeft: grid.scrollLeft,
+      gridPaddingLeft: parseFloat(getComputedStyle(grid).paddingLeft),
+      gridPaddingTop: parseFloat(getComputedStyle(grid).paddingTop)
+    };
+  });
+  // The grid must reserve at least outlineWidth + outlineOffset = 5px on each side so the
+  // focus ring never bleeds into the scroll-clip area.
+  expect(focusGeometry.gridPaddingLeft).toBeGreaterThanOrEqual(
+    focusGeometry.outlineWidth + focusGeometry.outlineOffset
+  );
+  expect(focusGeometry.gridPaddingTop).toBeGreaterThanOrEqual(
+    focusGeometry.outlineWidth + focusGeometry.outlineOffset
+  );
+  // Focused card must be visible inside the grid viewport (focus() scrolled it into view).
+  // Use the grid's content-box rect minus padding to derive the visible clip window.
+  const ringExtent = focusGeometry.outlineWidth + focusGeometry.outlineOffset;
+  const visibleLeft = focusGeometry.gridRect.left + focusGeometry.gridClientLeft;
+  const visibleTop = focusGeometry.gridRect.top + focusGeometry.gridClientTop;
+  // The clip window extends across the grid's padding box; scrollbars (scrollbar-gutter)
+  // already reserve their own strip on the right, so the padding-box right edge is safe.
+  const visibleRight = focusGeometry.gridRect.right;
+  const visibleBottom = focusGeometry.gridRect.bottom;
+  expect(focusGeometry.cardRect.left - ringExtent).toBeGreaterThanOrEqual(visibleLeft - 1);
+  expect(focusGeometry.cardRect.top - ringExtent).toBeGreaterThanOrEqual(visibleTop - 1);
+  expect(focusGeometry.cardRect.right + ringExtent).toBeLessThanOrEqual(visibleRight + 1);
+  expect(focusGeometry.cardRect.bottom + ringExtent).toBeLessThanOrEqual(visibleBottom + 1);
+
   // Restore 1280x720 before finishing so subsequent assertions in this test (if extended)
   // start from the documented main viewport.
   await host.setViewportSize({ width: 1280, height: 720 });

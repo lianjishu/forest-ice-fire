@@ -692,10 +692,11 @@ a:focus-visible {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  /* Leave a small inset so a focus ring on the first/last card isn't clipped by overflow.
-     Negative margin compensates visually so the cards still align with the panel edges. */
-  padding: 4px;
-  margin: -4px;
+  /* Leave enough inset for the full focus ring: global outline is 2px with offset 3px, so
+     the ring extends 5px beyond the card border. Reserve 5px on every side and compensate
+     with a matching negative margin so the cards still align with the panel edges. */
+  padding: 5px;
+  margin: -5px;
 }
 .character-row {
   display: grid;
