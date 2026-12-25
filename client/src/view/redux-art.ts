@@ -50,6 +50,12 @@ interface ThemeSpec {
   pitCap: number;
   /** Hazard fill colours by kind. */
   hazard: Record<"lava" | "water" | "spikes", number>;
+  /**
+   * Warm tint for scattered scenery. The fire pack ships its `rock`/`spikes` tiles in a cool blue
+   * grey (main colour #aacccc), which reads as ice blocks on a scorched map; the ground tiles get
+   * the same kind of correction through `groundTint`, so scenery needs its own.
+   */
+  sceneryTint?: number;
   seed: number;
 }
 
@@ -100,6 +106,9 @@ const THEMES: Record<ReduxTheme, ThemeSpec> = {
     pitSoil: 0x55443c,
     pitCap: 0x6b574c,
     hazard: { lava: 0xf07a2c, water: 0x3f6f9d, spikes: 0xc9d4da },
+    // Bake the cool grey out of the pack's rock/spikes tiles so the scattered scenery reads as
+    // sun-scorched stone instead of ice blocks.
+    sceneryTint: 0xffc090,
     seed: 9091
   }
 };
@@ -369,6 +378,7 @@ function placeDecoration(
     .setDisplaySize(size, size)
     .setDepth(ART_DEPTH.decoration);
   if (entry.tint !== undefined) image.setTint(entry.tint);
+  else if (spec.sceneryTint !== undefined) image.setTint(spec.sceneryTint);
   return [image];
 }
 
@@ -405,13 +415,13 @@ function scatterScenery(
     if (overlapsReserved(reserved, px, size)) continue;
     if (overlapsReserved(decorations, px, size, DECORATION_CLEARANCE)) continue;
     lastRight = px + half;
-    objects.push(
-      scene.add
-        .image(px, ground.y, spec.texture(name))
-        .setOrigin(0.5, 1)
-        .setDisplaySize(size, size)
-        .setDepth(ART_DEPTH.decoration)
-    );
+    const sprite = scene.add
+      .image(px, ground.y, spec.texture(name))
+      .setOrigin(0.5, 1)
+      .setDisplaySize(size, size)
+      .setDepth(ART_DEPTH.decoration);
+    if (spec.sceneryTint !== undefined) sprite.setTint(spec.sceneryTint);
+    objects.push(sprite);
   }
   return objects;
 }

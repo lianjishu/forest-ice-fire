@@ -22,6 +22,7 @@ interface RecordedImage {
   y: number;
   width: number;
   height: number;
+  tint?: number;
 }
 
 /** A scene stub that records every texture key and sprite placement requested by the art builder. */
@@ -50,7 +51,11 @@ function recordingScene() {
     textures.push(key);
     const recorded: RecordedImage = { key, x, y, width: 0, height: 0 };
     images.push(recorded);
-    const stub = chainable({} as Record<string, unknown>, ["setDepth", "setOrigin", "setTint"]);
+    const stub = chainable({} as Record<string, unknown>, ["setDepth", "setOrigin"]);
+    stub.setTint = vi.fn((tint: number) => {
+      recorded.tint = tint;
+      return stub;
+    });
     stub.setDisplaySize = vi.fn((width: number, height: number) => {
       recorded.width = width;
       recorded.height = height;
@@ -86,6 +91,29 @@ describe("redux level art", () => {
     buildReduxArt(scene, FOREST, "forest");
     expect(textures).toContain(fireTexture("lavaTop_high"));
     expect(textures).not.toContain("forest-lava");
+  });
+
+  it("warms every cool-grey rock and spike sprite in the fire level", () => {
+    const { scene, images } = recordingScene();
+    buildReduxArt(scene, FIRE, "fire");
+    const cool = images.filter(
+      (image) => image.key === fireTexture("rock") || image.key === fireTexture("spikes")
+    );
+    expect(cool.length).toBeGreaterThan(0);
+    for (const image of cool) {
+      expect(image.tint).toBe(0xffc090);
+    }
+    // The forest pack scenery is already warm-toned and must stay untinted.
+    const { scene: forestScene, images: forestImages } = recordingScene();
+    buildReduxArt(forestScene, FOREST, "forest");
+    const forestSceneryKeys = new Set<string>(
+      (["rock", "bush", "grass", "plantPurple", "mushroomRed", "mushroomBrown"] as const).map(
+        forestTexture
+      )
+    );
+    const forestScenery = forestImages.filter((image) => forestSceneryKeys.has(image.key));
+    expect(forestScenery.length).toBeGreaterThan(0);
+    expect(forestScenery.every((image) => image.tint === undefined)).toBe(true);
   });
 
   it("sinks the lava pool into a pit cut below the ground rim", () => {
